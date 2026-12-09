@@ -1,0 +1,24 @@
+# .NET build artifacts
+bin/
+obj/
+dist/
+TestResults/
+*.user
+*.suo
+.vs/
+
+# Frontend dependencies
+frontend/node_modules/
+frontend/.vite/
+
+# Large binary archives & local runtime DBs inside server-cpanel
+server-cpanel/downloads/*.zip
+server-cpanel/downloads/*.exe
+server-cpanel/storage/*.sqlite
+server-cpanel/storage/*.sqlite-wal
+server-cpanel/storage/*.sqlite-shm
+
+# Logs & OS files
+*.log
+Thumbs.db
+.DS_Store

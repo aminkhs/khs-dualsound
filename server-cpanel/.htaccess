@@ -1,0 +1,27 @@
+Options -Indexes
+
+<IfModule mod_rewrite.c>
+    RewriteEngine On
+
+    # Block direct web access to internal files and storage
+    RewriteRule ^(config|db)\.php$ - [F,L]
+    RewriteRule ^storage/ - [F,L]
+
+    # Clean tracked download route: /download/windows -> download.php?platform=windows
+    RewriteRule ^download/([a-zA-Z0-9_-]+)/?$ download.php?platform=$1 [QSA,L]
+
+    # Tracker & WordPress integration endpoints
+    RewriteRule ^api/stats/?$ stats.php [QSA,L]
+    RewriteRule ^api/track/?$ track.php [QSA,L]
+    RewriteRule ^api/health/?$ stats.php?health=1 [QSA,L]
+</IfModule>
+
+<FilesMatch "^(config|db)\.php$">
+    <IfModule mod_authz_core.c>
+        Require all denied
+    </IfModule>
+    <IfModule !mod_authz_core.c>
+        Order allow,deny
+        Deny from all
+    </IfModule>
+</FilesMatch>

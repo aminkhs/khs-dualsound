@@ -1,0 +1,34 @@
+﻿
+Microsoft Visual Studio Solution File, Format Version 12.00
+# Visual Studio Version 17
+VisualStudioVersion = 17.0.31903.59
+MinimumVisualStudioVersion = 10.0.40219.1
+Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "src", "src", "{776925BF-8DA1-44F4-827E-9B164BACAA54}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "KhsDualSound.App", "src\KhsDualSound.App\KhsDualSound.App.csproj", "{9A970FAE-A7B3-4CCC-9391-22104094C24E}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "KhsDualSound.Tests", "src\KhsDualSound.Tests\KhsDualSound.Tests.csproj", "{F7FB0174-447E-4798-BC57-C34F5940EAC2}"
+EndProject
+Global
+	GlobalSection(SolutionConfigurationPlatforms) = preSolution
+		Debug|Any CPU = Debug|Any CPU
+		Release|Any CPU = Release|Any CPU
+	EndGlobalSection
+	GlobalSection(SolutionProperties) = preSolution
+		HideSolutionNode = FALSE
+	EndGlobalSection
+	GlobalSection(ProjectConfigurationPlatforms) = postSolution
+		{9A970FAE-A7B3-4CCC-9391-22104094C24E}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{9A970FAE-A7B3-4CCC-9391-22104094C24E}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{9A970FAE-A7B3-4CCC-9391-22104094C24E}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{9A970FAE-A7B3-4CCC-9391-22104094C24E}.Release|Any CPU.Build.0 = Release|Any CPU
+		{F7FB0174-447E-4798-BC57-C34F5940EAC2}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{F7FB0174-447E-4798-BC57-C34F5940EAC2}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{F7FB0174-447E-4798-BC57-C34F5940EAC2}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{F7FB0174-447E-4798-BC57-C34F5940EAC2}.Release|Any CPU.Build.0 = Release|Any CPU
+	EndGlobalSection
+	GlobalSection(NestedProjects) = preSolution
+		{9A970FAE-A7B3-4CCC-9391-22104094C24E} = {776925BF-8DA1-44F4-827E-9B164BACAA54}
+		{F7FB0174-447E-4798-BC57-C34F5940EAC2} = {776925BF-8DA1-44F4-827E-9B164BACAA54}
+	EndGlobalSection
+EndGlobal
