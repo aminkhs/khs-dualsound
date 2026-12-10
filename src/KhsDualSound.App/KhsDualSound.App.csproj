@@ -10,11 +10,17 @@
     <ApplicationIcon>Assets\app.ico</ApplicationIcon>
     <AssemblyName>KhsDualSound</AssemblyName>
     <RootNamespace>KhsDualSound.App</RootNamespace>
-    <Version>1.0.0</Version>
+    <Version>1.0.1</Version>
     <Authors>KHS</Authors>
     <Product>KHS DualSound</Product>
     <Description>Windows Dual-Audio Output Router &amp; Sync Engine</Description>
   </PropertyGroup>
+
+  <ItemGroup>
+    <AssemblyAttribute Include="System.Runtime.CompilerServices.InternalsVisibleTo">
+      <_Parameter1>KhsDualSound.Tests</_Parameter1>
+    </AssemblyAttribute>
+  </ItemGroup>
 
   <ItemGroup>
     <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.2903.40" />

@@ -89,6 +89,10 @@ export function OutputCard({
       !d.isVirtual
   );
 
+  const hasValidSelection = Boolean(
+    runtime.deviceId && selectableDevices.some((d) => d.id === runtime.deviceId)
+  );
+
   const maxVolume = isA && mode === "LoopbackMirror" ? 100 : 120;
   const volPercent = Math.min(runtime.volumePercent, maxVolume);
   const volFillRatio = (volPercent / maxVolume) * 100;
@@ -121,10 +125,17 @@ export function OutputCard({
           <select
             id={`device-select-${channel}`}
             className="khs-field device-select"
-            value={runtime.deviceId ?? ""}
+            value={hasValidSelection ? (runtime.deviceId ?? "") : ""}
             onChange={(e) => onSelectDevice(e.target.value)}
           >
             {selectableDevices.length === 0 && <option value="">هیچ دستگاهی یافت نشد</option>}
+            {selectableDevices.length > 0 && !hasValidSelection && (
+              <option value="" disabled>
+                {selectableDevices.length < 2
+                  ? "دستگاه خروجی دوم متصل نیست..."
+                  : "دستگاه خروجی را انتخاب کنید..."}
+              </option>
+            )}
             {selectableDevices.map((dev) => {
               const isTakenByOther = dev.id === otherSelectedDeviceId;
               return (

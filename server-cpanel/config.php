@@ -25,11 +25,11 @@ define('APP_SUBTITLE', 'پخش همزمان صدا روی دو خروجی در �
 define('GITHUB_REPO', 'aminkhs/khs-dualsound');
 define('GITHUB_URL', 'https://github.com/aminkhs/khs-dualsound');
 
-// Windows Release Metadata (matched to dist/khs-dualsound-windows-portable-v1.0.0.zip)
-define('WIN_VERSION', '1.0.0');
-define('WIN_FILENAME', 'khs-dualsound-windows-portable-v1.0.0.zip');
+// Windows Release Metadata (matched to dist/khs-dualsound-windows-portable-v1.0.1.zip)
+define('WIN_VERSION', '1.0.1');
+define('WIN_FILENAME', 'khs-dualsound-windows-portable-v1.0.1.zip');
 define('WIN_SIZE_MB', '68.3 MB');
-define('WIN_SHA256', '8de4f4d271b59f66766b2d6f287a27fe8175009f932f15915e87cb23887874d0');
+define('WIN_SHA256', '2e8f4c2afe2ecc060dc2c72b530faf3753a732f1262e78fdf6a466f207791e72');
 
 // WordPress (aminkhs.com) Tracker Integration
 define('STATS_PUBLIC_SUMMARY', true);

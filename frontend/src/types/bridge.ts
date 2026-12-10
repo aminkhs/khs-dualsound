@@ -19,6 +19,7 @@ export interface AudioDeviceInfo {
   channels: number;
   isDefault: boolean;
   isVirtual: boolean;
+  isVirtualHubCandidate?: boolean;
   isBluetooth: boolean;
   pairedCaptureDeviceId?: string | null;
   useLoopbackCapture: boolean;

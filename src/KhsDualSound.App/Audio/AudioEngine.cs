@@ -52,7 +52,10 @@ public sealed class AudioEngine : IDisposable
         _settingsService = settingsService ?? throw new ArgumentNullException(nameof(settingsService));
 
         _settings = _settingsService.LoadSettings();
-        EnsureInitialDeviceSelections();
+        if (EnsureInitialDeviceSelections())
+        {
+            _settingsService.SaveSettings(_settings);
+        }
 
         _deviceManager.DevicesChanged += OnDevicesChanged;
     }
@@ -68,11 +71,16 @@ public sealed class AudioEngine : IDisposable
     public EngineSnapshot GetSnapshot()
     {
         var devices = _deviceManager.EnumeratePlaybackDevices();
-        var virtualDevices = devices.Where(d => d.IsVirtual).ToList();
+        var virtualDevices = devices.Where(d => d.IsVirtualHubCandidate).ToList();
         var recovery = _settingsService.LoadRecoveryState();
 
         lock (_stateLock)
         {
+            if (!_isRunning && EnsureInitialDeviceSelections(devices))
+            {
+                _settingsService.SaveSettings(_settings);
+            }
+
             var resolvedVirtual = ResolveVirtualHubDevice(devices);
             var devA = devices.FirstOrDefault(d => string.Equals(d.Id, _settings.OutputA.DeviceId, StringComparison.OrdinalIgnoreCase));
             var devB = devices.FirstOrDefault(d => string.Equals(d.Id, _settings.OutputB.DeviceId, StringComparison.OrdinalIgnoreCase));
@@ -190,6 +198,10 @@ public sealed class AudioEngine : IDisposable
                 return (true, null);
 
             var devices = _deviceManager.EnumeratePlaybackDevices();
+            if (EnsureInitialDeviceSelections(devices))
+            {
+                _settingsService.SaveSettings(_settings);
+            }
             var virtualHub = ResolveVirtualHubDevice(devices);
 
             var validation = RoutingValidator.Validate(
@@ -204,24 +216,25 @@ public sealed class AudioEngine : IDisposable
                 return (false, validation.ErrorMessage);
             }
 
+            _activeMode = _settings.Mode;
             try
             {
                 if (_settings.Mode == RoutingMode.VirtualHub)
                 {
-                    StartVirtualHubLocked(virtualHub!);
+                    StartVirtualHubLocked(virtualHub!, devices);
                 }
                 else
                 {
-                    StartLoopbackMirrorLocked();
+                    StartLoopbackMirrorLocked(devices);
                 }
 
                 _isRunning = true;
-                _activeMode = _settings.Mode;
             }
             catch (Exception ex)
             {
+                AppLogger.Error("AudioEngine.Start failed", ex);
                 CleanupPlaybackLocked(restoreDefaultDevice: true);
-                return (false, $"خطا در راه‌اندازی موتور صوتی: {ex.Message}");
+                return (false, ex.Message);
             }
         }
 
@@ -233,9 +246,11 @@ public sealed class AudioEngine : IDisposable
     public void Stop(bool silent = false)
     {
         bool wasRunning;
+        bool hadPreviousDefault;
         lock (_stateLock)
         {
             wasRunning = _isRunning;
+            hadPreviousDefault = !string.IsNullOrWhiteSpace(_previousDefaultDeviceId);
             CleanupPlaybackLocked(restoreDefaultDevice: true);
         }
 
@@ -245,7 +260,7 @@ public sealed class AudioEngine : IDisposable
             if (!silent)
             {
                 RaiseToast("info", "پخش دوگانه متوقف شد",
-                    _activeMode == RoutingMode.VirtualHub
+                    hadPreviousDefault
                         ? "خروجی پیش‌فرض ویندوز به حالت قبل بازگردانده شد."
                         : null);
             }
@@ -574,7 +589,7 @@ public sealed class AudioEngine : IDisposable
         return (false, error ?? "بازیابی دستگاه پیش‌فرض با خطا مواجه شد.");
     }
 
-    private void StartVirtualHubLocked(AudioDeviceInfo virtualHub)
+    private void StartVirtualHubLocked(AudioDeviceInfo virtualHub, IReadOnlyList<AudioDeviceInfo> devices)
     {
         string? prevDefaultId = _deviceManager.GetDefaultPlaybackDeviceId(out string? prevDefaultName);
         if (!string.IsNullOrWhiteSpace(prevDefaultId) &&
@@ -618,18 +633,24 @@ public sealed class AudioEngine : IDisposable
 
         _captureSampleRate = _captureFormat.SampleRate;
 
-        var devA = _deviceManager.TryGetDeviceById(_settings.OutputA.DeviceId!)
+        string idA = _settings.OutputA.DeviceId!;
+        string idB = _settings.OutputB.DeviceId!;
+        var infoA = devices.FirstOrDefault(d => string.Equals(d.Id, idA, StringComparison.OrdinalIgnoreCase))
             ?? throw new InvalidOperationException("دستگاه خروجی اول یافت نشد.");
-        var devB = _deviceManager.TryGetDeviceById(_settings.OutputB.DeviceId!)
+        var infoB = devices.FirstOrDefault(d => string.Equals(d.Id, idB, StringComparison.OrdinalIgnoreCase))
             ?? throw new InvalidOperationException("دستگاه خروجی دوم یافت نشد.");
 
         _pipelineA = new OutputPipeline(
-            devA, _captureSampleRate, _settings.BufferMs,
+            () => _deviceManager.TryGetDeviceById(idA),
+            infoA.Id, infoA.Name, infoA.IsBluetooth,
+            _captureSampleRate, _settings.BufferMs,
             _settings.OutputA.VolumePercent, _settings.OutputA.Muted, _settings.OutputA.DelayMs,
             _syncGenerator, isChannelA: true);
 
         _pipelineB = new OutputPipeline(
-            devB, _captureSampleRate, _settings.BufferMs,
+            () => _deviceManager.TryGetDeviceById(idB),
+            infoB.Id, infoB.Name, infoB.IsBluetooth,
+            _captureSampleRate, _settings.BufferMs,
             _settings.OutputB.VolumePercent, _settings.OutputB.Muted, _settings.OutputB.DelayMs,
             _syncGenerator, isChannelA: false);
 
@@ -646,15 +667,36 @@ public sealed class AudioEngine : IDisposable
         _capture.StartRecording();
     }
 
-    private void StartLoopbackMirrorLocked()
+    private void StartLoopbackMirrorLocked(IReadOnlyList<AudioDeviceInfo> devices)
     {
-        var devACapture = _deviceManager.TryGetDeviceById(_settings.OutputA.DeviceId!)
+        string idA = _settings.OutputA.DeviceId!;
+        string idB = _settings.OutputB.DeviceId!;
+        var infoA = devices.FirstOrDefault(d => string.Equals(d.Id, idA, StringComparison.OrdinalIgnoreCase))
             ?? throw new InvalidOperationException("دستگاه خروجی اول یافت نشد.");
-        var devB = _deviceManager.TryGetDeviceById(_settings.OutputB.DeviceId!)
+        var infoB = devices.FirstOrDefault(d => string.Equals(d.Id, idB, StringComparison.OrdinalIgnoreCase))
             ?? throw new InvalidOperationException("دستگاه خروجی دوم یافت نشد.");
 
+        // Ensure Output A is Windows default playback so system audio actually routes into Output A for Loopback capture
+        string? prevDefaultId = _deviceManager.GetDefaultPlaybackDeviceId(out string? prevDefaultName);
+        if (!string.IsNullOrWhiteSpace(prevDefaultId) &&
+            !string.Equals(prevDefaultId, idA, StringComparison.OrdinalIgnoreCase))
+        {
+            _previousDefaultDeviceId = prevDefaultId;
+            _settingsService.SaveRecoveryState(new RecoveryState
+            {
+                PreviousDefaultDeviceId = prevDefaultId,
+                PreviousDefaultDeviceName = prevDefaultName ?? "دستگاه قبلی",
+                VirtualDeviceId = idA,
+                SavedAtUtc = DateTimeOffset.UtcNow
+            });
+            _policyConfig.TrySetDefaultPlaybackDevice(idA, out _);
+        }
+
+        var devACapture = _deviceManager.TryGetDeviceById(idA)
+            ?? throw new InvalidOperationException($"دستگاه خروجی اول «{infoA.Name}» یافت نشد.");
+
         _captureDevice = devACapture;
-        _mirrorEndpointA = _deviceManager.TryGetDeviceById(_settings.OutputA.DeviceId!);
+        _mirrorEndpointA = _deviceManager.TryGetDeviceById(idA);
 
         var loopback = new WasapiLoopbackCapture(devACapture);
         _captureFormat = loopback.WaveFormat;
@@ -662,7 +704,9 @@ public sealed class AudioEngine : IDisposable
         _capture = loopback;
 
         _pipelineB = new OutputPipeline(
-            devB, _captureSampleRate, _settings.BufferMs,
+            () => _deviceManager.TryGetDeviceById(idB),
+            infoB.Id, infoB.Name, infoB.IsBluetooth,
+            _captureSampleRate, _settings.BufferMs,
             _settings.OutputB.VolumePercent, _settings.OutputB.Muted, _settings.OutputB.DelayMs,
             _syncGenerator, isChannelA: false);
 
@@ -722,7 +766,7 @@ public sealed class AudioEngine : IDisposable
                 }
                 else if (hasA && _expectingReconnectA)
                 {
-                    TryReconnectChannelLocked(isChannelA: true, pendingToasts);
+                    TryReconnectChannelLocked(isChannelA: true, devices, pendingToasts);
                 }
 
                 if (!hasB && _stateB == ChannelConnectionState.Connected)
@@ -735,12 +779,15 @@ public sealed class AudioEngine : IDisposable
                 }
                 else if (hasB && _expectingReconnectB)
                 {
-                    TryReconnectChannelLocked(isChannelA: false, pendingToasts);
+                    TryReconnectChannelLocked(isChannelA: false, devices, pendingToasts);
                 }
             }
             else
             {
-                EnsureInitialDeviceSelections(devices);
+                if (EnsureInitialDeviceSelections(devices))
+                {
+                    _settingsService.SaveSettings(_settings);
+                }
             }
         }
 
@@ -751,44 +798,50 @@ public sealed class AudioEngine : IDisposable
         StateChanged?.Invoke(GetSnapshot());
     }
 
-    private void TryReconnectChannelLocked(bool isChannelA, List<(string Kind, string Title, string? Detail)> pendingToasts)
+    private void TryReconnectChannelLocked(bool isChannelA, IReadOnlyList<AudioDeviceInfo> devices, List<(string Kind, string Title, string? Detail)> pendingToasts)
     {
         try
         {
             string? id = isChannelA ? _settings.OutputA.DeviceId : _settings.OutputB.DeviceId;
             if (string.IsNullOrWhiteSpace(id)) return;
-            var dev = _deviceManager.TryGetDeviceById(id);
-            if (dev == null) return;
+            var info = devices.FirstOrDefault(d => string.Equals(d.Id, id, StringComparison.OrdinalIgnoreCase));
+            if (info == null) return;
 
             if (isChannelA)
             {
                 if (_activeMode == RoutingMode.VirtualHub)
                 {
                     _pipelineA = new OutputPipeline(
-                        dev, _captureSampleRate, _settings.BufferMs,
+                        () => _deviceManager.TryGetDeviceById(id),
+                        info.Id, info.Name, info.IsBluetooth,
+                        _captureSampleRate, _settings.BufferMs,
                         _settings.OutputA.VolumePercent, _settings.OutputA.Muted, _settings.OutputA.DelayMs,
                         _syncGenerator, isChannelA: true);
                     _pipelineA.Start();
                 }
                 else
                 {
+                    var dev = _deviceManager.TryGetDeviceById(id);
+                    if (dev == null) return;
                     _mirrorEndpointA?.Dispose();
                     _mirrorEndpointA = dev;
                 }
                 _stateA = ChannelConnectionState.Connected;
                 _expectingReconnectA = false;
-                pendingToasts.Add(("success", "خروجی اول دوباره متصل شد", dev.FriendlyName));
+                pendingToasts.Add(("success", "خروجی اول دوباره متصل شد", info.Name));
             }
             else
             {
                 _pipelineB = new OutputPipeline(
-                    dev, _captureSampleRate, _settings.BufferMs,
+                    () => _deviceManager.TryGetDeviceById(id),
+                    info.Id, info.Name, info.IsBluetooth,
+                    _captureSampleRate, _settings.BufferMs,
                     _settings.OutputB.VolumePercent, _settings.OutputB.Muted, _settings.OutputB.DelayMs,
                     _syncGenerator, isChannelA: false);
                 _pipelineB.Start();
                 _stateB = ChannelConnectionState.Connected;
                 _expectingReconnectB = false;
-                pendingToasts.Add(("success", "خروجی دوم دوباره متصل شد", dev.FriendlyName));
+                pendingToasts.Add(("success", "خروجی دوم دوباره متصل شد", info.Name));
             }
         }
         catch (Exception ex)
@@ -826,7 +879,7 @@ public sealed class AudioEngine : IDisposable
         _expectingReconnectA = false;
         _expectingReconnectB = false;
 
-        if (restoreDefaultDevice && _activeMode == RoutingMode.VirtualHub)
+        if (restoreDefaultDevice)
         {
             string? restoreId = _previousDefaultDeviceId ?? _settingsService.LoadRecoveryState()?.PreviousDefaultDeviceId;
             if (!string.IsNullOrWhiteSpace(restoreId))
@@ -839,46 +892,64 @@ public sealed class AudioEngine : IDisposable
         }
     }
 
-    private void EnsureInitialDeviceSelections(List<AudioDeviceInfo>? cachedDevices = null)
+    internal static (string? OutputA, string? OutputB, bool Changed) SanitizePhysicalSelections(
+        string? currentA,
+        string? currentB,
+        IReadOnlyList<AudioDeviceInfo> devices)
+    {
+        var physical = devices.Where(d => !d.IsVirtual).ToList();
+
+        string? nextA = physical.Any(d => string.Equals(d.Id, currentA, StringComparison.OrdinalIgnoreCase))
+            ? currentA
+            : (physical.FirstOrDefault(d => d.IsDefault)?.Id ?? physical.FirstOrDefault()?.Id);
+
+        string? nextB = physical.Any(d =>
+                string.Equals(d.Id, currentB, StringComparison.OrdinalIgnoreCase) &&
+                !string.Equals(d.Id, nextA, StringComparison.OrdinalIgnoreCase))
+            ? currentB
+            : physical.FirstOrDefault(d => !string.Equals(d.Id, nextA, StringComparison.OrdinalIgnoreCase))?.Id;
+
+        bool changed = !string.Equals(currentA, nextA, StringComparison.OrdinalIgnoreCase) ||
+                       !string.Equals(currentB, nextB, StringComparison.OrdinalIgnoreCase);
+
+        return (nextA, nextB, changed);
+    }
+
+    private bool EnsureInitialDeviceSelections(List<AudioDeviceInfo>? cachedDevices = null)
     {
         var devices = cachedDevices ?? _deviceManager.EnumeratePlaybackDevices();
-        var physical = devices.Where(d => !d.IsVirtual).ToList();
-        var fallbackPool = physical.Count >= 2 ? physical : devices;
+        var (nextA, nextB, changed) = SanitizePhysicalSelections(_settings.OutputA.DeviceId, _settings.OutputB.DeviceId, devices);
 
-        if (string.IsNullOrWhiteSpace(_settings.OutputA.DeviceId) ||
-            !devices.Any(d => string.Equals(d.Id, _settings.OutputA.DeviceId, StringComparison.OrdinalIgnoreCase)))
+        _settings.OutputA.DeviceId = nextA;
+        _settings.OutputB.DeviceId = nextB;
+
+        var validHubs = devices.Where(d => d.IsVirtualHubCandidate).ToList();
+        string? resolvedHubId = validHubs.FirstOrDefault(d => d.IsVbCable)?.Id ?? validHubs.FirstOrDefault()?.Id;
+        if (string.IsNullOrWhiteSpace(_settings.VirtualDeviceId) ||
+            !validHubs.Any(d => string.Equals(d.Id, _settings.VirtualDeviceId, StringComparison.OrdinalIgnoreCase)))
         {
-            _settings.OutputA.DeviceId = fallbackPool.FirstOrDefault(d => d.IsDefault)?.Id
-                ?? fallbackPool.FirstOrDefault()?.Id;
+            if (!string.Equals(_settings.VirtualDeviceId, resolvedHubId, StringComparison.OrdinalIgnoreCase))
+            {
+                _settings.VirtualDeviceId = resolvedHubId;
+                changed = true;
+            }
         }
 
-        if (string.IsNullOrWhiteSpace(_settings.OutputB.DeviceId) ||
-            string.Equals(_settings.OutputB.DeviceId, _settings.OutputA.DeviceId, StringComparison.OrdinalIgnoreCase) ||
-            !devices.Any(d => string.Equals(d.Id, _settings.OutputB.DeviceId, StringComparison.OrdinalIgnoreCase)))
-        {
-            _settings.OutputB.DeviceId = fallbackPool
-                .FirstOrDefault(d => !string.Equals(d.Id, _settings.OutputA.DeviceId, StringComparison.OrdinalIgnoreCase))?.Id;
-        }
-
-        // Auto-select VB-Cable if available and no mode/virtual device was explicitly saved yet
-        var vb = devices.FirstOrDefault(d => d.IsVbCable);
-        if (string.IsNullOrWhiteSpace(_settings.VirtualDeviceId))
-        {
-            _settings.VirtualDeviceId = vb?.Id ?? devices.FirstOrDefault(d => d.IsVirtual)?.Id;
-        }
+        return changed;
     }
 
     private AudioDeviceInfo? ResolveVirtualHubDevice(List<AudioDeviceInfo> devices)
     {
+        var validHubs = devices.Where(d => d.IsVirtualHubCandidate).ToList();
         if (!string.IsNullOrWhiteSpace(_settings.VirtualDeviceId))
         {
-            var chosen = devices.FirstOrDefault(d =>
-                d.IsVirtual && string.Equals(d.Id, _settings.VirtualDeviceId, StringComparison.OrdinalIgnoreCase));
+            var chosen = validHubs.FirstOrDefault(d =>
+                string.Equals(d.Id, _settings.VirtualDeviceId, StringComparison.OrdinalIgnoreCase));
             if (chosen != null) return chosen;
         }
 
-        return devices.FirstOrDefault(d => d.IsVbCable)
-            ?? devices.FirstOrDefault(d => d.IsVirtual);
+        return validHubs.FirstOrDefault(d => d.IsVbCable)
+            ?? validHubs.FirstOrDefault();
     }
 
     /// <summary>

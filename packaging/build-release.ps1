@@ -1,7 +1,7 @@
 $ErrorActionPreference = "Stop"
 
 $Root = Split-Path -Parent $PSScriptRoot
-$Version = "1.0.0"
+$Version = "1.0.1"
 
 Write-Host "==> Building KHS DualSound Frontend..." -ForegroundColor Cyan
 Push-Location (Join-Path $Root "frontend")

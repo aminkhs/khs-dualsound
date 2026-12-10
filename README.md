@@ -34,13 +34,13 @@
 
 ## Download (Windows 10/11 64-bit)
 
-Download the self-contained portable release (`v1.0.0`, `68.3 MB`, no `.NET` install required) from:
+Download the self-contained portable release (`v1.0.1`, `68.3 MB`, no `.NET` install required) from:
 - **[dualsound.aminkhs.com](https://dualsound.aminkhs.com)**
-- **[GitHub Releases](https://github.com/aminkhs/khs-dualsound/releases/tag/v1.0.0)**
+- **[GitHub Releases](https://github.com/aminkhs/khs-dualsound/releases/tag/v1.0.1)**
 
-`SHA-256 (khs-dualsound-windows-portable-v1.0.0.zip):`
+`SHA-256 (khs-dualsound-windows-portable-v1.0.1.zip):`
 ```text
-8de4f4d271b59f66766b2d6f287a27fe8175009f932f15915e87cb23887874d0
+2e8f4c2afe2ecc060dc2c72b530faf3753a732f1262e78fdf6a466f207791e72
 ```
 
 ---
@@ -75,7 +75,7 @@ npm install
 npm run build
 cd ..
 
-# 2. Run unit tests (18 tests)
+# 2. Run unit tests (22 tests)
 dotnet test KhsDualSound.sln -c Release
 
 # 3. Publish self-contained win-x64 portable package

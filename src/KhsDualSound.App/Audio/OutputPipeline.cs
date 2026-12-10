@@ -1,21 +1,29 @@
+using System.Runtime.InteropServices;
+using KhsDualSound.App.Services;
 using NAudio.CoreAudioApi;
 using NAudio.Wave;
 
 namespace KhsDualSound.App.Audio;
 
 /// <summary>
-/// Per-output WASAPI shared event-driven playback pipeline:
-/// RingBuffer -> DynamicDriftResampler -> SyncTest pulse -> DelayLine -> Volume/Mute/SoftLimiter -> ChannelMap -> Peak/RMS meter.
+/// Per-output playback pipeline with 4-stage Bluetooth/WASAPI resilience:
+/// WASAPI Event-Driven -> WASAPI Timer -> WASAPI High-Latency -> WaveOutEvent (MME software mixer).
 /// </summary>
 public sealed class OutputPipeline : ISampleProvider, IDisposable
 {
-    private readonly MMDevice _device;
-    private readonly WasapiOut _wasapiOut;
+    private const int AudclntEDeviceInvalidated = unchecked((int)0x88890004);
+    private const int AudclntEUnsupportedFormat = unchecked((int)0x88890008);
+    private const int AudclntEDeviceInUse = unchecked((int)0x8889000A);
+
     private readonly FloatRingBuffer _ringBuffer;
-    private readonly DynamicDriftResampler _resampler;
-    private readonly DelayLine _delayLine;
     private readonly SyncTestGenerator _syncGenerator;
     private readonly bool _isChannelA;
+    private readonly int _targetBufferMs;
+
+    private IWavePlayer _wavePlayer = null!;
+    private MMDevice? _activeWasapiDevice;
+    private DynamicDriftResampler _resampler = null!;
+    private DelayLine _delayLine = null!;
 
     private float[] _stereoScratch = new float[4096];
 
@@ -29,10 +37,11 @@ public sealed class OutputPipeline : ISampleProvider, IDisposable
 
     public string DeviceId { get; }
     public string DeviceName { get; }
-    public int OutputSampleRate { get; }
-    public int OutputChannels { get; }
+    public int OutputSampleRate { get; private set; }
+    public int OutputChannels { get; private set; }
     public int SourceSampleRate { get; }
-    public WaveFormat WaveFormat { get; }
+    public WaveFormat WaveFormat { get; private set; } = null!;
+    public string ActiveBackend { get; private set; } = "WASAPI-Event";
 
     public float PeakLevel => _peakLevel;
     public float RmsLevel => _rmsLevel;
@@ -40,7 +49,10 @@ public sealed class OutputPipeline : ISampleProvider, IDisposable
     public int DelayMs => _delayLine.DelayMs;
 
     public OutputPipeline(
-        MMDevice device,
+        Func<MMDevice?> deviceFactory,
+        string deviceId,
+        string deviceName,
+        bool isBluetooth,
         int sourceSampleRate,
         int bufferMs,
         int initialVolumePercent,
@@ -49,39 +61,167 @@ public sealed class OutputPipeline : ISampleProvider, IDisposable
         SyncTestGenerator syncGenerator,
         bool isChannelA)
     {
-        _device = device ?? throw new ArgumentNullException(nameof(device));
+        if (deviceFactory == null) throw new ArgumentNullException(nameof(deviceFactory));
         _syncGenerator = syncGenerator ?? throw new ArgumentNullException(nameof(syncGenerator));
         _isChannelA = isChannelA;
 
-        DeviceId = device.ID;
-        DeviceName = device.FriendlyName;
+        DeviceId = deviceId;
+        DeviceName = deviceName;
         SourceSampleRate = sourceSampleRate;
 
-        var mixFormat = device.AudioClient.MixFormat;
-        OutputSampleRate = mixFormat.SampleRate;
-        OutputChannels = Math.Max(1, mixFormat.Channels);
-        WaveFormat = WaveFormat.CreateIeeeFloatWaveFormat(OutputSampleRate, OutputChannels);
-
-        // Ring buffer holds ~500ms of source audio for generous headroom
         int ringFrames = Math.Max(4096, sourceSampleRate / 2);
         _ringBuffer = new FloatRingBuffer(ringFrames);
-
-        int targetBufferMs = Math.Max((int)Math.Round(bufferMs * 1.5), 25);
-        _resampler = new DynamicDriftResampler(_ringBuffer, sourceSampleRate, OutputSampleRate, targetBufferMs);
-        _delayLine = new DelayLine(OutputSampleRate, initialDelayMs);
+        _targetBufferMs = Math.Max((int)Math.Round(bufferMs * 1.5), 25);
 
         SetVolumePercent(initialVolumePercent);
         SetMuted(initialMuted);
         _smoothedGain = _muted ? 0f : _targetGain;
 
-        _wasapiOut = new WasapiOut(device, AudioClientShareMode.Shared, useEventSync: true, latency: Math.Clamp(bufferMs, 10, 60));
-        _wasapiOut.Init(this);
+        // Probe target MixFormat on a short-lived handle, then immediately release it
+        int probedRate = 48000;
+        int probedChannels = 2;
+        using (var probe = deviceFactory())
+        {
+            if (probe == null)
+                throw new InvalidOperationException($"دستگاه «{deviceName}» در دسترس نیست.");
+            try
+            {
+                using var client = probe.AudioClient;
+                var mix = client.MixFormat;
+                probedRate = mix.SampleRate;
+                probedChannels = Math.Max(1, mix.Channels);
+            }
+            catch
+            {
+                // Fall back to 48kHz stereo
+            }
+        }
+
+        ConfigureDspForFormat(probedRate, probedChannels, initialDelayMs);
+        InitializePlayerWithFallback(deviceFactory, deviceName, isBluetooth, bufferMs, initialDelayMs);
+    }
+
+    private void ConfigureDspForFormat(int sampleRate, int channels, int delayMs)
+    {
+        OutputSampleRate = sampleRate;
+        OutputChannels = Math.Max(1, channels);
+        WaveFormat = WaveFormat.CreateIeeeFloatWaveFormat(OutputSampleRate, OutputChannels);
+        _resampler = new DynamicDriftResampler(_ringBuffer, SourceSampleRate, OutputSampleRate, _targetBufferMs);
+        _delayLine = new DelayLine(OutputSampleRate, delayMs);
+    }
+
+    private void InitializePlayerWithFallback(
+        Func<MMDevice?> deviceFactory,
+        string deviceName,
+        bool isBluetooth,
+        int bufferMs,
+        int initialDelayMs)
+    {
+        Exception? lastException = null;
+
+        int eventLatency = isBluetooth ? Math.Max(bufferMs, 60) : Math.Clamp(bufferMs, 10, 60);
+        int timerLatency1 = isBluetooth ? Math.Max(bufferMs, 80) : Math.Max(bufferMs, 40);
+
+        var attempts = new (bool UseEventSync, int LatencyMs, int DelayBeforeMs, string Label)[]
+        {
+            (true, eventLatency, 0, "WASAPI-Event"),
+            (false, timerLatency1, 120, "WASAPI-Timer"),
+            (false, 120, 200, "WASAPI-Timer-120ms")
+        };
+
+        foreach (var attempt in attempts)
+        {
+            if (attempt.DelayBeforeMs > 0)
+                Thread.Sleep(attempt.DelayBeforeMs);
+
+            MMDevice? dev = null;
+            WasapiOut? wasapi = null;
+            try
+            {
+                dev = deviceFactory();
+                if (dev == null)
+                    throw new InvalidOperationException($"دستگاه «{deviceName}» قطع شده یا غیرفعال است.");
+
+                wasapi = new WasapiOut(dev, AudioClientShareMode.Shared, useEventSync: attempt.UseEventSync, latency: attempt.LatencyMs);
+                wasapi.Init(this);
+
+                _activeWasapiDevice = dev;
+                _wavePlayer = wasapi;
+                ActiveBackend = attempt.Label;
+                AppLogger.Info($"OutputPipeline({deviceName}) initialized using {attempt.Label} ({OutputSampleRate}Hz, {OutputChannels}ch, {attempt.LatencyMs}ms).");
+                return;
+            }
+            catch (Exception ex) when (ex is COMException or InvalidOperationException)
+            {
+                lastException = ex;
+                AppLogger.Error($"OutputPipeline({deviceName}) {attempt.Label} failed: {ex.Message}");
+                try { wasapi?.Dispose(); } catch { }
+                try { dev?.Dispose(); } catch { }
+            }
+        }
+
+        // Stage 4: Windows MME Software Mixer fallback (WaveOutEvent)
+        int? waveOutNumber = DeviceManager.TryFindWaveOutDeviceNumber(deviceName);
+        if (waveOutNumber.HasValue)
+        {
+            WaveOutEvent? waveOut = null;
+            try
+            {
+                ConfigureDspForFormat(48000, 2, initialDelayMs);
+                waveOut = new WaveOutEvent
+                {
+                    DeviceNumber = waveOutNumber.Value,
+                    DesiredLatency = 100,
+                    NumberOfBuffers = 3
+                };
+                waveOut.Init(this);
+
+                _activeWasapiDevice = null;
+                _wavePlayer = waveOut;
+                ActiveBackend = "WaveOut-MME";
+                AppLogger.Info($"OutputPipeline({deviceName}) initialized using WaveOut-MME fallback (Device #{waveOutNumber.Value}, 48000Hz, 2ch).");
+                return;
+            }
+            catch (Exception ex)
+            {
+                lastException = ex;
+                AppLogger.Error($"OutputPipeline({deviceName}) WaveOut-MME fallback failed: {ex.Message}");
+                try { waveOut?.Dispose(); } catch { }
+            }
+        }
+
+        throw new InvalidOperationException(
+            FormatAudioException(deviceName, lastException ?? new InvalidOperationException("راه‌اندازی خروجی صدا ناموفق بود.")),
+            lastException);
+    }
+
+    public static string FormatAudioException(string deviceName, Exception ex)
+    {
+        int hr = ex.HResult;
+        string msg = ex.Message ?? string.Empty;
+
+        if (hr == AudclntEDeviceInUse || msg.Contains("8889000A", StringComparison.OrdinalIgnoreCase))
+        {
+            return $"دستگاه «{deviceName}» در حال حاضر توسط برنامه یا درایور بلوتوث اشغال شده است (0x8889000A). در Sound Settings ویندوز تیک Exclusive Mode این دستگاه را بردارید؛ اگر هر دو خروجی بلوتوث هستند، کارت بلوتوث سیستم همزمان اجازه دو استریم A2DP باکیفیت را نمی‌دهد (برای دو بلوتوث همزمان به LE Audio یا یک دانگل بلوتوث دوم نیاز است).";
+        }
+
+        if (hr == AudclntEDeviceInvalidated || msg.Contains("88890004", StringComparison.OrdinalIgnoreCase))
+        {
+            return $"اتصال دستگاه «{deviceName}» قطع یا بازنشانی شد (0x88890004). لطفاً اتصال دستگاه را بررسی کنید.";
+        }
+
+        if (hr == AudclntEUnsupportedFormat || msg.Contains("88890008", StringComparison.OrdinalIgnoreCase))
+        {
+            return $"فرمت صوتی دستگاه «{deviceName}» پشتیبانی نشد (0x88890008). در تنظیمات ویندوز فرمت پیش‌فرض دستگاه را روی 16/24-bit 48000 Hz قرار دهید.";
+        }
+
+        return $"خطا در راه‌اندازی «{deviceName}»: {msg}";
     }
 
     public void Start()
     {
         if (_disposed) return;
-        _wasapiOut.Play();
+        _wavePlayer.Play();
     }
 
     public void EnqueueStereoFloat(ReadOnlySpan<float> stereoInterleaved)
@@ -125,16 +265,10 @@ public sealed class OutputPipeline : ISampleProvider, IDisposable
 
         Span<float> stereoSpan = _stereoScratch.AsSpan(0, stereoCount);
 
-        // 1. Pull resampled & drift-compensated stereo frames
         _resampler.ReadResampled(stereoSpan);
-
-        // 2. Mix sync test pulse (before delay line so delay difference is audible!)
         _syncGenerator.MixInto(_isChannelA, OutputSampleRate, stereoSpan);
-
-        // 3. Apply click-free stereo delay
         _delayLine.Process(stereoSpan);
 
-        // 4. Smooth gain + mute + soft limiter + Peak/RMS calculation
         float desiredGain = _muted ? 0f : _targetGain;
         float gain = _smoothedGain;
         const float smoothingCoeff = 0.015f;
@@ -165,7 +299,6 @@ public sealed class OutputPipeline : ISampleProvider, IDisposable
         _peakLevel = Math.Clamp(peak, 0f, 1f);
         _rmsLevel = Math.Clamp((float)Math.Sqrt(sumSquares / Math.Max(1, stereoSpan.Length)), 0f, 1f);
 
-        // 5. Map processed stereo into endpoint's exact channel count (Mono, Stereo, or Multi-channel)
         MapStereoToChannels(stereoSpan, buffer.AsSpan(offset, usableCount), OutputChannels);
 
         return usableCount;
@@ -215,21 +348,21 @@ public sealed class OutputPipeline : ISampleProvider, IDisposable
         _disposed = true;
         try
         {
-            _wasapiOut.Stop();
+            _wavePlayer?.Stop();
         }
         catch
         {
         }
         try
         {
-            _wasapiOut.Dispose();
+            _wavePlayer?.Dispose();
         }
         catch
         {
         }
         try
         {
-            _device.Dispose();
+            _activeWasapiDevice?.Dispose();
         }
         catch
         {

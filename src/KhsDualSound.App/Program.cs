@@ -110,7 +110,7 @@ internal static class Program
                 policyError,
                 syncPulseSamples = pulse.Length,
                 syncPulsePeak = pulsePeak,
-                devices = devices.Select(d => new { d.Name, Kind = d.Kind.ToString(), d.SampleRate, d.Channels, d.IsDefault, d.IsVirtual, d.IsVbCable })
+                devices = devices.Select(d => new { d.Name, Kind = d.Kind.ToString(), d.SampleRate, d.Channels, d.IsDefault, d.IsVirtual, d.IsVirtualHubCandidate, d.IsBluetooth, d.IsVbCable })
             };
 
             Console.WriteLine(JsonSerializer.Serialize(summary, new JsonSerializerOptions { WriteIndented = true }));

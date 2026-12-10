@@ -2,6 +2,7 @@ using System.Runtime.InteropServices;
 using KhsDualSound.App.Models;
 using NAudio.CoreAudioApi;
 using NAudio.CoreAudioApi.Interfaces;
+using NAudio.Wave;
 
 namespace KhsDualSound.App.Audio;
 
@@ -99,9 +100,12 @@ public sealed class DeviceManager : IMMNotificationClient, IDisposable
                     string enumeratorName = TryGetStringProperty(dev, PkeyDeviceEnumeratorName) ?? string.Empty;
                     int formFactor = TryGetIntProperty(dev, PkeyAudioEndpointFormFactor) ?? -1;
                     string name = dev.FriendlyName ?? "Unknown Audio Device";
+                    string adapterName = string.Empty;
+                    try { adapterName = dev.DeviceFriendlyName ?? string.Empty; } catch { }
 
-                    var kind = ClassifyDevice(name, enumeratorName, formFactor);
+                    var kind = ClassifyDevice(name, adapterName, enumeratorName, formFactor);
                     bool isVirtual = kind == DeviceKind.Virtual;
+                    bool isVirtualHubCandidate = isVirtual && IsGenuineVirtualCable(name, enumeratorName);
                     bool isBluetooth = kind == DeviceKind.Bluetooth;
                     bool isVbCable = isVirtual && name.Contains("CABLE Input", StringComparison.OrdinalIgnoreCase);
 
@@ -141,6 +145,7 @@ public sealed class DeviceManager : IMMNotificationClient, IDisposable
                         Channels = channels,
                         IsDefault = string.Equals(dev.ID, defaultId, StringComparison.OrdinalIgnoreCase),
                         IsVirtual = isVirtual,
+                        IsVirtualHubCandidate = isVirtualHubCandidate,
                         IsBluetooth = isBluetooth,
                         IsVbCable = isVbCable,
                         PairedCaptureDeviceId = pairedCaptureId,
@@ -173,13 +178,32 @@ public sealed class DeviceManager : IMMNotificationClient, IDisposable
         }
     }
 
-    private static DeviceKind ClassifyDevice(string friendlyName, string enumeratorName, int formFactor)
+    internal static bool IsGenuineVirtualCable(string friendlyName, string enumeratorName)
     {
         string lowerName = friendlyName.ToLowerInvariant();
+        string lowerEnum = enumeratorName.ToLowerInvariant();
+        return lowerName.Contains("cable input") ||
+               lowerName.Contains("vb-audio") ||
+               lowerName.Contains("hi-fi cable") ||
+               lowerName.Contains("voicemeeter") ||
+               lowerName.Contains("virtual audio cable") ||
+               lowerName.Contains("blackhole") ||
+               lowerEnum.Contains("vbaudio");
+    }
+
+    internal static DeviceKind ClassifyDevice(
+        string friendlyName,
+        string deviceFriendlyName,
+        string enumeratorName,
+        int formFactor)
+    {
+        string lowerName = friendlyName.ToLowerInvariant();
+        string lowerAdapter = deviceFriendlyName.ToLowerInvariant();
         string lowerEnum = enumeratorName.ToLowerInvariant();
 
         if (lowerName.Contains("cable input") ||
             lowerName.Contains("vb-audio") ||
+            lowerName.Contains("hi-fi cable") ||
             lowerName.Contains("voicemeeter") ||
             lowerName.Contains("virtual audio") ||
             lowerName.Contains("nvidia virtual") ||
@@ -194,10 +218,23 @@ public sealed class DeviceManager : IMMNotificationClient, IDisposable
         if (lowerEnum.Contains("bthenum") ||
             lowerEnum.Contains("bthhfenum") ||
             lowerEnum.Contains("bthle") ||
+            lowerEnum.Contains("bth") ||
+            lowerEnum.Contains("2101c4c0-2c15-4035-a0d0-eec3c2277b11") ||
+            lowerAdapter.Contains("bluetooth") ||
+            lowerAdapter.Contains("bth") ||
+            lowerAdapter.Contains("a2dp") ||
+            lowerAdapter.Contains("hands-free") ||
             lowerName.Contains("bluetooth") ||
             lowerName.Contains("airpods") ||
             lowerName.Contains("buds") ||
-            lowerName.Contains("hands-free"))
+            lowerName.Contains("jbl") ||
+            lowerName.Contains("soundcore") ||
+            lowerName.Contains("galaxy buds") ||
+            lowerName.Contains("wh-1000") ||
+            lowerName.Contains("wf-1000") ||
+            lowerName.Contains("freebuds") ||
+            lowerName.Contains("hands-free") ||
+            lowerName.Contains("tws"))
         {
             return DeviceKind.Bluetooth;
         }
@@ -221,6 +258,38 @@ public sealed class DeviceManager : IMMNotificationClient, IDisposable
             return DeviceKind.Speaker;
 
         return DeviceKind.Other;
+    }
+
+    public static int? TryFindWaveOutDeviceNumber(string friendlyName)
+    {
+        if (string.IsNullOrWhiteSpace(friendlyName))
+            return null;
+
+        try
+        {
+            int count = WaveOut.DeviceCount;
+            string prefix31 = friendlyName.Length > 31 ? friendlyName[..31] : friendlyName;
+
+            for (int i = 0; i < count; i++)
+            {
+                var caps = WaveOut.GetCapabilities(i);
+                string prod = caps.ProductName ?? string.Empty;
+                if (string.IsNullOrWhiteSpace(prod))
+                    continue;
+
+                if (string.Equals(prod, prefix31, StringComparison.OrdinalIgnoreCase) ||
+                    friendlyName.StartsWith(prod, StringComparison.OrdinalIgnoreCase) ||
+                    prod.Contains(friendlyName, StringComparison.OrdinalIgnoreCase))
+                {
+                    return i;
+                }
+            }
+        }
+        catch
+        {
+        }
+
+        return null;
     }
 
     private static string? TryGetStringProperty(MMDevice dev, PropertyKey key)
