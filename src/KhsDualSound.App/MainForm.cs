@@ -3,6 +3,7 @@ using System.Runtime.InteropServices;
 using KhsDualSound.App.Audio;
 using KhsDualSound.App.Models;
 using KhsDualSound.App.Services;
+using KhsDualSound.App.Sync;
 using Microsoft.Web.WebView2.Core;
 using Microsoft.Web.WebView2.WinForms;
 using Microsoft.Win32;
@@ -25,6 +26,7 @@ public sealed class MainForm : Form
     private static extern int DwmSetWindowAttribute(IntPtr hwnd, int attr, ref int attrValue, int attrSize);
 
     private readonly AudioEngine _engine;
+    private readonly SyncSessionManager _syncManager;
     private readonly WebView2 _webView;
     private readonly NotifyIcon _trayIcon;
     private readonly ToolStripMenuItem _trayToggleItem;
@@ -34,9 +36,10 @@ public sealed class MainForm : Form
     private bool _allowClose;
     private bool _shownTrayHint;
 
-    public MainForm(AudioEngine engine, bool startMinimized)
+    public MainForm(AudioEngine engine, SyncSessionManager syncManager, bool startMinimized)
     {
         _engine = engine ?? throw new ArgumentNullException(nameof(engine));
+        _syncManager = syncManager ?? throw new ArgumentNullException(nameof(syncManager));
         _appIcon = TrayIconHelper.CreateKhsIcon();
 
         Text = "KHS DualSound — صدای دوگانه";
@@ -134,6 +137,7 @@ public sealed class MainForm : Form
 
             _bridge = new AppBridge(
                 _engine,
+                _syncManager,
                 _webView,
                 this,
                 ApplyThemeToWindow,
@@ -303,6 +307,7 @@ public sealed class MainForm : Form
     {
         _allowClose = true;
         _engine.Stop(silent: true);
+        _syncManager.StopSession(silent: true);
         _trayIcon.Visible = false;
         Close();
         Application.Exit();

@@ -11,8 +11,17 @@ TestResults/
 frontend/node_modules/
 frontend/.vite/
 
+# Android build artifacts & secrets
+android/.gradle/
+android/build/
+android/app/build/
+android/keystore/
+android/keystore.properties
+android/local.properties
+
 # Large binary archives & local runtime DBs inside server-cpanel
 server-cpanel/downloads/*.zip
+server-cpanel/downloads/*.apk
 server-cpanel/downloads/*.exe
 server-cpanel/storage/*.sqlite
 server-cpanel/storage/*.sqlite-wal

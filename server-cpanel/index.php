@@ -28,6 +28,12 @@ $winUrl = 'download.php?platform=windows';
 $winVersion = htmlspecialchars(WIN_VERSION, ENT_QUOTES, 'UTF-8');
 $winSize = htmlspecialchars(WIN_SIZE_MB, ENT_QUOTES, 'UTF-8');
 $winSha = htmlspecialchars(WIN_SHA256, ENT_QUOTES, 'UTF-8');
+
+$apkUrl = 'download.php?platform=android';
+$apkVersion = htmlspecialchars(APK_VERSION, ENT_QUOTES, 'UTF-8');
+$apkSize = htmlspecialchars(APK_SIZE_MB, ENT_QUOTES, 'UTF-8');
+$apkSha = htmlspecialchars(APK_SHA256, ENT_QUOTES, 'UTF-8');
+
 $appTitle = htmlspecialchars(APP_TITLE, ENT_QUOTES, 'UTF-8');
 $siteUrl = htmlspecialchars(SITE_URL, ENT_QUOTES, 'UTF-8');
 $githubUrl = htmlspecialchars(GITHUB_URL, ENT_QUOTES, 'UTF-8');
@@ -36,13 +42,13 @@ $githubUrl = htmlspecialchars(GITHUB_URL, ENT_QUOTES, 'UTF-8');
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title><?= $appTitle ?> — پخش همزمان صدا روی دو خروجی در ویندوز</title>
-  <meta name="description" content="اپلیکیشن رایگان و متن‌باز KHS DualSound برای پخش همزمان صدای ویندوز روی دو هدفون یا اسپیکر (سیمی + بلوتوث، دو بلوتوث ۵+، USB) با تنظیم ولوم مستقل و همگام‌سازی تأخیر.">
+  <title><?= $appTitle ?> — پخش همزمان صدا در ویندوز و اندروید</title>
+  <meta name="description" content="اپلیکیشن رایگان و متن‌باز KHS DualSound برای ویندوز و اندروید: پخش همزمان روی دو خروجی در ویندوز به همراه رادار همگام‌سازی آهنگ و صدای زنده بین اندروید و ویندوز روی وای‌فای/هات‌اسپات و بلوتوث.">
   <link rel="canonical" href="<?= $siteUrl ?>/">
   <meta property="og:type" content="website">
   <meta property="og:url" content="<?= $siteUrl ?>/">
-  <meta property="og:title" content="<?= $appTitle ?> — پخش همزمان صدا روی دو خروجی">
-  <meta property="og:description" content="صدای ویندوز را بدون پیچیدگی همزمان به دو خروجی بفرستید و اکو را با اسلایدر تأخیر (0–500ms) به صفر برسانید.">
+  <meta property="og:title" content="<?= $appTitle ?> — پخش همزمان صدا در ویندوز و اندروید">
+  <meta property="og:description" content="صدای ویندوز را به دو خروجی بفرستید و با رادار وای‌فای/بلوتوث، گوشی‌های اندرویدی و کامپیوترها را کاملاً همگام کنید.">
   <meta property="og:image" content="<?= $siteUrl ?>/assets/app-icon.png">
   <meta name="twitter:card" content="summary">
   <link rel="icon" type="image/png" href="assets/app-icon.png">
@@ -55,7 +61,7 @@ $githubUrl = htmlspecialchars(GITHUB_URL, ENT_QUOTES, 'UTF-8');
         <img src="assets/app-icon.png" alt="<?= $appTitle ?>" class="app-icon-sm">
         <div>
           <span class="brand-name">khs.dualsound</span>
-          <span class="brand-sub">صدای دوگانه برای ویندوز ۱۰ و ۱۱</span>
+          <span class="brand-sub">ویندوز ۱۰/۱۱ و اندروید ۸+</span>
         </div>
       </a>
 
@@ -69,7 +75,8 @@ $githubUrl = htmlspecialchars(GITHUB_URL, ENT_QUOTES, 'UTF-8');
       <div class="nav-actions">
         <button type="button" id="theme-toggle" class="khs-btn khs-btn--icon" aria-label="تغییر تم روشن و تاریک" title="تغییر تم">◐</button>
         <a href="<?= $githubUrl ?>" target="_blank" rel="noopener noreferrer" class="khs-btn khs-btn--outline" data-khs-track="github_click" data-khs-label="header">گیت‌هاب</a>
-        <a href="<?= $winUrl ?>" download class="khs-btn khs-btn--primary" data-khs-track="download_click" data-khs-label="header">دانلود ویندوز</a>
+        <a href="<?= $apkUrl ?>" download class="khs-btn khs-btn--outline" data-khs-track="download_click" data-khs-label="header_android">دانلود اندروید</a>
+        <a href="<?= $winUrl ?>" download class="khs-btn khs-btn--primary" data-khs-track="download_click" data-khs-label="header_windows">دانلود ویندوز</a>
       </div>
     </div>
   </header>
@@ -79,63 +86,67 @@ $githubUrl = htmlspecialchars(GITHUB_URL, ENT_QUOTES, 'UTF-8');
     <section class="hero">
       <div>
         <div class="hero-pills">
-          <span class="pill-ink">OPEN SOURCE • MIT</span>
-          <span class="pill-soft">نسخه <span class="latin-inline">v<?= $winVersion ?></span> • رایگان</span>
+          <span class="pill-ink">WINDOWS × ANDROID</span>
+          <span class="pill-soft">نسخه <span class="latin-inline">v<?= $winVersion ?></span> • رایگان و متن‌باز</span>
           <span class="live-badge" id="live-downloads-pill" hidden>
             <span data-khs-downloads>۰</span> دانلود
           </span>
         </div>
 
         <h1 class="hero-title">
-          یک صدای ویندوز؛<br>
-          همزمان روی دو خروجی.
+          یک صدا؛ همزمان روی<br>
+          گوشی‌ها، هدفون‌ها و ویندوز.
         </h1>
 
         <p class="hero-lead">
-          دو هدفون سیمی و بلوتوث، دو هدفون بلوتوث ۵+ یا اسپیکر و هدفون را همزمان به یک سیستم وصل کنید.
-          با رابط ساده <strong>KHS DualSound</strong>، ولوم و تأخیر هر خروجی را مستقل تنظیم کنید و بدون شلوغی میکسرهای قدیمی فیلم ببینید یا بازی کنید.
+          در ویندوز صدا را همزمان به دو خروجی (سیمی + بلوتوث یا اسپیکر + هدفون) بفرستید و با
+          <strong>رادار همگام‌سازی</strong> روی وای‌فای/هات‌اسپات یا بلوتوث، گوشی‌های اندرویدی و کامپیوترها را به یک مهمانی صوتی کاملاً سینک وصل کنید.
         </p>
 
         <div class="hero-cta">
-          <a href="<?= $winUrl ?>" download class="khs-btn khs-btn--dark khs-btn--lg" data-khs-track="download_click" data-khs-label="hero_primary">
-            <span>دانلود نسخه پورتابل ویندوز</span>
+          <a href="<?= $winUrl ?>" download class="khs-btn khs-btn--dark khs-btn--lg" data-khs-track="download_click" data-khs-label="hero_windows">
+            <span>دانلود ویندوز (v<?= $winVersion ?>)</span>
+            <span aria-hidden="true">↓</span>
+          </a>
+          <a href="<?= $apkUrl ?>" download class="khs-btn khs-btn--dark khs-btn--lg" data-khs-track="download_click" data-khs-label="hero_android">
+            <span>دانلود اندروید APK (v<?= $apkVersion ?>)</span>
             <span aria-hidden="true">↓</span>
           </a>
           <a href="<?= $githubUrl ?>" target="_blank" rel="noopener noreferrer" class="khs-btn khs-btn--hero-outline khs-btn--lg" data-khs-track="github_click" data-khs-label="hero_source">
-            <span>سورس‌کد در GitHub</span>
+            <span>GitHub</span>
             <span aria-hidden="true">↗</span>
           </a>
         </div>
 
         <div class="hero-meta">
-          <span>ویندوز ۱۰ و ۱۱ (<span class="latin-inline">64-bit</span>)</span>
+          <span>ویندوز پورتابل (<strong class="latin-inline"><?= $winSize ?></strong>)</span>
           <span>•</span>
-          <span>حجم <strong class="latin-inline"><?= $winSize ?></strong> (بدون نیاز به نصب دات‌نت)</span>
+          <span>اندروید ۸+ (<strong class="latin-inline"><?= $apkSize ?></strong>)</span>
           <span>•</span>
-          <span>کارکرد فوری بدون درایور اضافه</span>
+          <span>پشتیبانی از وای‌فای، هات‌اسپات و بلوتوث</span>
         </div>
       </div>
 
-      <!-- Visual Desktop App Preview Mockup -->
+      <!-- Visual Desktop + Radar Preview Mockup -->
       <div class="app-mockup" aria-hidden="true">
         <div class="mock-topbar">
           <span class="mock-brand-chip">khs.</span>
-          <span class="pill-soft" style="font-size:11px;padding:4px 10px">هاب مجازی • 48 kHz</span>
+          <span class="pill-soft" style="font-size:11px;padding:4px 10px">رادار وای‌فای / هات‌اسپات</span>
         </div>
 
         <div class="mock-dark-hero">
           <div>
-            <span class="mock-status">● پخش دوگانه فعال</span>
-            <div style="font-size:13px;font-weight:700;margin-top:6px">همگام‌سازی زنده دو خروجی</div>
+            <span class="mock-status">● همگام‌سازی فعال (12 ms)</span>
+            <div style="font-size:13px;font-weight:700;margin-top:6px">موج لیمویی ↔ آوای آبی</div>
           </div>
-          <span class="mock-lime-cta">توقف پخش</span>
+          <span class="mock-lime-cta">پخش همزمان</span>
         </div>
 
         <div class="mock-outputs">
           <div class="mock-card">
-            <span class="mock-tag mock-tag--mint">خروجی اول (A)</span>
-            <div class="mock-dev-name">Headphones (Realtek)</div>
-            <div class="mock-bar-bg"><div class="mock-bar-fill" style="width:78%"></div></div>
+            <span class="mock-tag mock-tag--mint">خروجی ویندوز (A)</span>
+            <div class="mock-dev-name">Speakers / Wired Headphones</div>
+            <div class="mock-bar-bg"><div class="mock-bar-fill" style="width:82%"></div></div>
             <div style="display:flex;justify-content:space-between;font-size:11px">
               <span>تأخیر هدفون سیمی</span>
               <strong class="latin-inline">150 ms</strong>
@@ -143,12 +154,12 @@ $githubUrl = htmlspecialchars(GITHUB_URL, ENT_QUOTES, 'UTF-8');
           </div>
 
           <div class="mock-card">
-            <span class="mock-tag mock-tag--sky">خروجی دوم (B)</span>
-            <div class="mock-dev-name">JBL Tour Pro 2 (BT)</div>
-            <div class="mock-bar-bg"><div class="mock-bar-fill" style="width:74%"></div></div>
+            <span class="mock-tag mock-tag--sky">اندروید مهمان (B)</span>
+            <div class="mock-dev-name">Pixel / Galaxy (Wi-Fi Sync)</div>
+            <div class="mock-bar-bg"><div class="mock-bar-fill" style="width:76%"></div></div>
             <div style="display:flex;justify-content:space-between;font-size:11px">
-              <span>ولوم خروجی</span>
-              <strong class="latin-inline">100%</strong>
+              <span>تنظیم دقیق</span>
+              <strong class="latin-inline">0 ms</strong>
             </div>
           </div>
         </div>
@@ -159,27 +170,27 @@ $githubUrl = htmlspecialchars(GITHUB_URL, ENT_QUOTES, 'UTF-8');
     <section id="features" class="section">
       <div class="section-header">
         <span class="section-kicker">طراحی‌شده برای سادگی و دقت</span>
-        <h2 class="section-title">جایگزین سبک و مدرن برای ابزارهای پیچیده</h2>
-        <p class="section-sub">به جای کلنجار رفتن با سیم‌کشی‌های گیج‌کننده صوتی، فقط دو خروجی را انتخاب کنید و پخش را بزنید.</p>
+        <h2 class="section-title">یکپارچگی کامل بین ویندوز و اندروید</h2>
+        <p class="section-sub">بدون نیاز به اینترنت یا حساب کاربری؛ دستگاه‌ها به صورت خودکار همدیگر را پیدا می‌کنند.</p>
       </div>
 
       <div class="cards-3">
         <article class="khs-card khs-card--mint">
-          <div class="card-icon-badge">⇄</div>
-          <h3>دو حالت کاری هوشمند</h3>
-          <p>در حالت <strong>آینه‌ای (Loopback)</strong> بدون نصب هیچ درایوری بلافاصله کار می‌کند، و با <strong>هاب مجازی (VB-Cable)</strong> کنترل کاملاً مستقل روی هر دو خروجی و بازگردانی خودکار صدای ویندوز می‌دهد.</p>
+          <div class="card-icon-badge">◎</div>
+          <h3>رادار شبیه SHAREit + نام دلخواه</h3>
+          <p>در فضای راداری زنده، همه گوشی‌ها و کامپیوترهای اطراف نمایش داده می‌شوند. هر دستگاه یک نام خودکار فارسی دارد که مستقیماً با دکمه <strong>«تغییر نام»</strong> قابل ویرایش است.</p>
         </article>
 
         <article class="khs-card khs-card--sky">
           <div class="card-icon-badge">⏱</div>
-          <h3>تنظیم تأخیر بدون اکو</h3>
-          <p>برای هر خروجی اسلایدر تأخیر <span class="latin-inline">0–500 ms</span> (با پریست آماده بلوتوث <span class="latin-inline">+150 ms</span>) و دکمه <strong>تست همگام‌سازی <span class="latin-inline">1 kHz</span></strong> دارد تا صدای سیمی و بلوتوث کاملاً هم‌زمان شوند.</p>
+          <h3>همگام‌سازی دقیق با Clock Sync</h3>
+          <p>با پروتکل کلاک <span class="latin-inline">NTP</span> و اسلایدر ریزتنظیم <span class="latin-inline">-250..+250 ms</span>، آهنگ یا صدای زنده روی ویندوز و اندروید دقیقاً هم‌زمان و بدون اکو پخش می‌شود.</p>
         </article>
 
         <article class="khs-card khs-card--butter">
-          <div class="card-icon-badge">∿</div>
-          <h3>تبدیل نرخ نمونه و جبران کلاک</h3>
-          <p>موتور <span class="latin-inline">WASAPI</span> با درون‌یابی <span class="latin-inline">Hermite</span> تفاوت <span class="latin-inline">44.1 kHz</span> و <span class="latin-inline">48 kHz</span> را خودکار تبدیل می‌کند و انحراف ساعت دو سخت‌افزار را در پخش طولانی بدون تق‌تق جبران می‌کند.</p>
+          <div class="card-icon-badge">⇄</div>
+          <h3>پخش دو خروجی محلی در ویندوز</h3>
+          <p>در ویندوز ۱۰/۱۱ صدای سیستم را همزمان به دو هدفون/اسپیکر بفرستید، تفاوت <span class="latin-inline">44.1 / 48 kHz</span> را خودکار تبدیل کنید و ولوم هر کدام را مستقل کنترل کنید.</p>
         </article>
       </div>
     </section>
@@ -188,26 +199,26 @@ $githubUrl = htmlspecialchars(GITHUB_URL, ENT_QUOTES, 'UTF-8');
     <section id="quickstart" class="section">
       <div class="section-header">
         <span class="section-kicker">شروع سریع</span>
-        <h2 class="section-title">در ۳۰ ثانیه دو هدفون را همزمان کنید</h2>
+        <h2 class="section-title">در ۳۰ ثانیه دستگاه‌ها را به هم وصل کنید</h2>
       </div>
 
       <div class="cards-3">
         <article class="khs-card">
           <span class="step-num">1</span>
-          <h3>دانلود و اجرا</h3>
-          <p>فایل زیپ پورتابل را استخراج کرده و <span class="latin-inline">KhsDualSound.exe</span> را اجرا کنید. تمام پیش‌نیازها داخل بسته قرار دارد.</p>
+          <h3>نصب روی اندروید یا اجرا در ویندوز</h3>
+          <p>روی گوشی فایل APK را نصب کنید و روی لپ‌تاپ فایل پورتابل <span class="latin-inline">KhsDualSound.exe</span> را باز کنید.</p>
         </article>
 
         <article class="khs-card">
           <span class="step-num">2</span>
-          <h3>انتخاب دو خروجی</h3>
-          <p>خروجی اول (مثلاً هدفون سیمی یا اسپیکر) و خروجی دوم (مثلاً هدفون بلوتوث یا USB) را از لیست انتخاب کنید.</p>
+          <h3>اتصال روی وای‌فای / هات‌اسپات (یا بلوتوث)</h3>
+          <p>دستگاه‌ها به یک وای‌فای یا هات‌اسپات یک گوشی وصل باشند (حالت پیش‌فرض و سریع‌تر) یا روی بلوتوث سوییچ کنید.</p>
         </article>
 
         <article class="khs-card">
           <span class="step-num">3</span>
-          <h3>پخش و همگام‌سازی</h3>
-          <p>دکمه «شروع پخش دوگانه» را بزنید و با <span class="latin-inline">Ctrl+Alt+D</span> یا آیکون کنار ساعت کنترل سریع داشته باشید.</p>
+          <h3>انتخاب آهنگ و پخش همزمان</h3>
+          <p>یک دستگاه «میزبانی» را می‌زند و بقیه با لمس نام میزبان در رادار، با یک کلیک همزمان موزیک یا صدای زنده را پخش می‌کنند.</p>
         </article>
       </div>
     </section>
@@ -215,31 +226,30 @@ $githubUrl = htmlspecialchars(GITHUB_URL, ENT_QUOTES, 'UTF-8');
     <!-- Featured Dark Architecture Section -->
     <section id="modes" class="section dark-feature-section">
       <div class="section-header" style="margin-bottom:0">
-        <span class="section-kicker">معماری صوتی ویندوز</span>
-        <h2 class="section-title" style="color:#FFFFFF">مقایسه دو حالت مسیریابی صدا</h2>
-        <p class="section-sub">در هر لحظه با یک کلیک بین حالت آماده به کار و حالت حرفه‌ای جابجا شوید.</p>
+        <span class="section-kicker">امکانات ارتباطی</span>
+        <h2 class="section-title" style="color:#FFFFFF">حالت‌های همگام‌سازی بین دستگاه‌ها</h2>
+        <p class="section-sub">اندروید ↔ اندروید، ویندوز → اندروید و اندروید → ویندوز.</p>
       </div>
 
       <div class="cards-2">
         <article class="dark-mode-card">
-          <span class="mock-tag mock-tag--sky">آماده به کار بدون درایور</span>
-          <h3>حالت آینه‌ای (<span class="latin-inline">WASAPI Loopback</span>)</h3>
+          <span class="mock-tag mock-tag--mint">پیشنهادی (سریع و بدون لگ)</span>
+          <h3>وای‌فای / هات‌اسپات (<span class="latin-inline">UDP + HTTP + NTP</span>)</h3>
           <ul>
-            <li>بدون نیاز به نصب هیچ درایور مجازی؛ بلافاصله پس از اجرا آماده است.</li>
-            <li>صدای خروجی اول را زنده کپچر کرده و همزمان به خروجی دوم می‌فرستد.</li>
-            <li>تنظیم ولوم مستقل و اسلایدر تأخیر <span class="latin-inline">0–500 ms</span> روی خروجی دوم فعال است.</li>
-            <li>مناسب برای شروع سریع روی هر سیستم ویندوز ۱۰ یا ۱۱.</li>
+            <li>کشف خودکار دستگاه‌ها در رادار روی وای‌فای یا هات‌اسپات بدون اینترنت.</li>
+            <li>انتقال سریع فایل آهنگ و شروع دقیق در یک میلی‌ثانیه مشترک.</li>
+            <li>استریم کم‌تأخیر <span class="latin-inline">48 kHz</span> صدای زنده سیستم ویندوز یا اندروید ۱۰+.</li>
+            <li>پشتیبانی همزمان از چند گوشی و کامپیوتر در کنار هم.</li>
           </ul>
         </article>
 
         <article class="dark-mode-card">
-          <span class="mock-tag mock-tag--mint">حالت حرفه‌ای (با VB-Cable)</span>
-          <h3>حالت هاب مجازی (<span class="latin-inline">Virtual Hub</span>)</h3>
+          <span class="mock-tag mock-tag--sky">برای زمانی که وای‌فای نیست</span>
+          <h3>بلوتوث مستقیم (<span class="latin-inline">RFCOMM SPP</span>)</h3>
           <ul>
-            <li>تشخیص خودکار درایور مجازی امضاشده (مثل <span class="latin-inline">VB-Cable</span>).</li>
-            <li>تغییر خودکار خروجی پیش‌فرض هنگام شروع و <strong>بازگردانی تضمینی</strong> هنگام خروج یا حتی بعد از کرش.</li>
-            <li>ولوم نرم‌افزاری مستقل تا <span class="latin-inline">120%</span> با Soft Limiter، Mute مجزا و Delay مستقل برای هر دو خروجی.</li>
-            <li>حفظ پخش خروجی دیگر و اتصال مجدد خودکار (<span class="latin-inline">Auto-Reconnect</span>) هنگام قطع و وصل هدفون بلوتوث.</li>
+            <li>انتقال فایل آهنگ و فرمان‌های همگام‌سازی مستقیم روی بلوتوث جفت‌شده.</li>
+            <li>سوییچ با یک دکمه در بالای صفحه بدون نیاز به تنظیمات پیچیده.</li>
+            <li>مناسب برای پخش آهنگ همزمان بین دو دستگاه در سفر یا بیرون.</li>
           </ul>
         </article>
       </div>
@@ -254,23 +264,23 @@ $githubUrl = htmlspecialchars(GITHUB_URL, ENT_QUOTES, 'UTF-8');
 
       <div class="faq-list">
         <details class="faq-item">
-          <summary>آیا با دو هدفون بلوتوث همزمان کار می‌کند؟</summary>
-          <p class="faq-answer">بله، به شرطی که کارت بلوتوث سیستم (معمولاً بلوتوث ۵ به بالا با LE Audio یا دو آداپتور/دانگل مجزا) اجازه دهد ویندوز هر دو هدفون را همزمان به عنوان دو دستگاه فعال در لیست Playback بشناسد. به محض دیده شدن در لیست ویندوز، KHS DualSound صدا را همزمان به هر دو می‌فرستد.</p>
+          <summary>آیا برای همگام‌سازی بین دو گوشی یا گوشی و لپ‌تاپ به اینترنت نیاز است؟</summary>
+          <p class="faq-answer">خیر. کافی است هات‌اسپات یکی از گوشی‌ها را روشن کنید (حتی با دیتای موبایل خاموش) یا به یک وای‌فای مشترک وصل باشید. بدون وای‌فای هم حالت بلوتوث برای پخش آهنگ همزمان در دسترس است.</p>
         </details>
 
         <details class="faq-item">
-          <summary>چرا هنگام پخش همزمان روی هدفون سیمی و بلوتوث صدا اکو دارد؟</summary>
-          <p class="faq-answer">هدفون بلوتوث به صورت طبیعی حدود ۱۰۰ تا ۲۰۰ میلی‌ثانیه تأخیر دارد در حالی که هدفون سیمی تقریباً بدون تأخیر است. کافی است روی کارت خروجی سیمی، پریست «بلوتوث (+150ms)» را بزنید و با دکمه «تست همگام‌سازی» مقدار را دقیقاً مطابق گوش خود تنظیم کنید تا اکو کاملاً از بین برود.</p>
+          <summary>چرا حالت وای‌فای / هات‌اسپات پیش‌فرض است؟</summary>
+          <p class="faq-answer">پهنای باند وای‌فای ده‌ها برابر بلوتوث است و پینگ بسیار پایینی (~۵ تا ۱۵ میلی‌ثانیه) دارد؛ علاوه بر این، اگر گوشی یا لپ‌تاپ همزمان به هدفون بلوتوث وصل باشد، تداخلی با هدفون ایجاد نمی‌کند.</p>
         </details>
 
         <details class="faq-item">
-          <summary>آیا برای اجرای برنامه نیاز به نصب .NET یا ابزار دیگری هست؟</summary>
-          <p class="faq-answer">خیر؛ نسخه پورتابل به صورت Self-Contained برای <span class="latin-inline">win-x64</span> منتشر شده و فقط از <span class="latin-inline">WebView2</span> بومی ویندوز ۱۰/۱۱ استفاده می‌کند.</p>
+          <summary>چطور می‌توانم اختلاف تأخیر اسپیکرها یا هدفون‌ها را دقیق تنظیم کنم؟</summary>
+          <p class="faq-answer">در دستگاه گیرنده، اسلایدر «ریزتنظیم همگام‌سازی» (<span class="latin-inline">-250ms</span> تا <span class="latin-inline">+250ms</span>) قرار دارد و میزبان هم دکمه «تست بوق همگام‌سازی» دارد تا با گوش اکو را به صفر برسانید.</p>
         </details>
 
         <details class="faq-item">
-          <summary>آیا اطلاعات یا صدای من به سرور ارسال می‌شود؟</summary>
-          <p class="faq-answer">ابداً. تمام پردازش صدا به صورت کاملاً محلی روی ویندوز انجام می‌شود و سورس‌کد کامل اپلیکیشن با مجوز MIT روی گیت‌هاب منتشر شده است.</p>
+          <summary>آیا سورس‌کد هر دو نسخه ویندوز و اندروید باز است؟</summary>
+          <p class="faq-answer">بله، تمام کدهای ویندوز (.NET 8 + React) و اندروید (Kotlin + Jetpack Compose) با مجوز MIT در گیت‌هاب منتشر شده است.</p>
         </details>
       </div>
     </section>
@@ -279,26 +289,33 @@ $githubUrl = htmlspecialchars(GITHUB_URL, ENT_QUOTES, 'UTF-8');
     <section class="section">
       <div class="final-cta-card">
         <div>
-          <h2 class="section-title" style="margin-bottom:6px">آماده پخش دوگانه هستید؟</h2>
-          <p class="section-sub">نسخه پورتابل ویندوز را دانلود کنید یا کد منبع را در گیت‌هاب ببینید.</p>
+          <h2 class="section-title" style="margin-bottom:6px">آماده پخش همزمان هستید؟</h2>
+          <p class="section-sub">نسخه ویندوز و اندروید را دانلود کنید و با یک لمس دستگاه‌ها را همگام کنید.</p>
         </div>
         <div class="hero-cta" style="margin-bottom:0">
-          <a href="<?= $winUrl ?>" download class="khs-btn khs-btn--primary khs-btn--lg" data-khs-track="download_click" data-khs-label="footer_cta">
+          <a href="<?= $winUrl ?>" download class="khs-btn khs-btn--primary khs-btn--lg" data-khs-track="download_click" data-khs-label="footer_windows">
             <span>دانلود ویندوز (v<?= $winVersion ?>)</span>
             <span aria-hidden="true">↓</span>
           </a>
-          <a href="<?= $githubUrl ?>" target="_blank" rel="noopener noreferrer" class="khs-btn khs-btn--outline khs-btn--lg" data-khs-track="github_click" data-khs-label="footer_github">
-            <span>مشاهده در GitHub</span>
+          <a href="<?= $apkUrl ?>" download class="khs-btn khs-btn--dark khs-btn--lg" data-khs-track="download_click" data-khs-label="footer_android">
+            <span>دانلود اندروید APK</span>
+            <span aria-hidden="true">↓</span>
           </a>
         </div>
       </div>
 
       <div class="checksum-bar">
         <div>
-          <strong>SHA-256:</strong>
+          <strong>Windows SHA-256:</strong>
           <span class="checksum-code"><?= $winSha ?></span>
         </div>
         <button type="button" id="copy-sha256" class="khs-btn khs-btn--outline" style="min-height:40px;padding:6px 14px;font-size:13px" data-sha256="<?= $winSha ?>">کپی هش</button>
+      </div>
+      <div class="checksum-bar" style="margin-top:8px">
+        <div>
+          <strong>Android APK SHA-256:</strong>
+          <span class="checksum-code"><?= $apkSha ?></span>
+        </div>
       </div>
     </section>
   </main>

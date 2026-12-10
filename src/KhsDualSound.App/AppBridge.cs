@@ -3,6 +3,7 @@ using System.Text.Json;
 using KhsDualSound.App.Audio;
 using KhsDualSound.App.Models;
 using KhsDualSound.App.Services;
+using KhsDualSound.App.Sync;
 using Microsoft.Web.WebView2.WinForms;
 
 namespace KhsDualSound.App;
@@ -15,6 +16,7 @@ public sealed class AppBridge : IDisposable
     };
 
     private readonly AudioEngine _engine;
+    private readonly SyncSessionManager _syncManager;
     private readonly WebView2 _webView;
     private readonly Control _uiDispatcher;
     private readonly Action<ThemeMode> _onThemeUpdated;
@@ -27,6 +29,7 @@ public sealed class AppBridge : IDisposable
 
     public AppBridge(
         AudioEngine engine,
+        SyncSessionManager syncManager,
         WebView2 webView,
         Control uiDispatcher,
         Action<ThemeMode> onThemeUpdated,
@@ -34,6 +37,7 @@ public sealed class AppBridge : IDisposable
         Action onMinimizeToTrayRequested)
     {
         _engine = engine;
+        _syncManager = syncManager;
         _webView = webView;
         _uiDispatcher = uiDispatcher;
         _onThemeUpdated = onThemeUpdated;
@@ -42,6 +46,8 @@ public sealed class AppBridge : IDisposable
 
         _engine.StateChanged += OnEngineStateChanged;
         _engine.ToastRaised += OnEngineToastRaised;
+        _syncManager.SyncStateChanged += OnSyncStateChanged;
+        _syncManager.ToastRaised += OnEngineToastRaised;
 
         _meterTimer = new System.Windows.Forms.Timer { Interval = 33 }; // ~30 fps
         _meterTimer.Tick += (_, _) => PublishLevels();
@@ -90,6 +96,7 @@ public sealed class AppBridge : IDisposable
             {
                 if (_disposed) return;
                 PostEvent("stateChanged", _engine.GetSnapshot());
+                PostEvent("syncStateChanged", _syncManager.GetSnapshot());
             }
             catch (Exception ex)
             {
@@ -105,7 +112,7 @@ public sealed class AppBridge : IDisposable
             return;
 
         // Lightweight immediate actions (UI thread safe & non-blocking)
-        if (req.Action is "minimizeToTray" or "setVolume" or "setDelay" or "openExternalUrl")
+        if (req.Action is "minimizeToTray" or "setVolume" or "setDelay" or "setSyncOffset" or "setSyncVolume" or "openExternalUrl")
         {
             try
             {
@@ -120,7 +127,7 @@ public sealed class AppBridge : IDisposable
             return;
         }
 
-        // Heavy audio/device/COM commands run off the WinForms UI thread so WebView2 never freezes
+        // Heavy audio/device/COM/network commands run off the WinForms UI thread so WebView2 never freezes
         _ = ExecuteSerializedAsync(req);
     }
 
@@ -130,7 +137,7 @@ public sealed class AppBridge : IDisposable
         try
         {
             if (_disposed) return;
-            object? data = await Task.Run(() => Dispatch(req.Action, req.Payload)).ConfigureAwait(false);
+            object? data = await DispatchAsync(req.Action, req.Payload).ConfigureAwait(false);
             SendResponse(new BridgeResponse
             {
                 Id = req.Id,
@@ -151,6 +158,32 @@ public sealed class AppBridge : IDisposable
         finally
         {
             _commandGate.Release();
+        }
+    }
+
+    private async Task<object?> DispatchAsync(string action, JsonElement? payload)
+    {
+        switch (action)
+        {
+            case "joinRadarPeer":
+            {
+                if (!payload.HasValue || !payload.Value.TryGetProperty("peer", out var peerEl))
+                    throw new InvalidOperationException("اطلاعات دستگاه انتخاب‌شده ناقص است.");
+                var peer = peerEl.Deserialize<RadarPeer>(JsonOptions)
+                    ?? throw new InvalidOperationException("اطلاعات دستگاه نامعتبر است.");
+                await _syncManager.JoinPeerAsync(peer).ConfigureAwait(false);
+                return _syncManager.GetSnapshot();
+            }
+
+            case "joinManualHost":
+            {
+                string ip = GetString(payload, "ip");
+                await _syncManager.JoinManualIpAsync(ip).ConfigureAwait(false);
+                return _syncManager.GetSnapshot();
+            }
+
+            default:
+                return await Task.Run(() => Dispatch(action, payload)).ConfigureAwait(false);
         }
     }
 
@@ -313,6 +346,93 @@ public sealed class AppBridge : IDisposable
                 return true;
             }
 
+            // ── Cross-Platform Sync & Radar Actions ───────────────────────────
+            case "getSyncState":
+                return _syncManager.GetSnapshot();
+
+            case "refreshRadar":
+                _syncManager.RefreshRadar();
+                return _syncManager.GetSnapshot();
+
+            case "setDeviceName":
+                _syncManager.SetDeviceName(GetString(payload, "name"));
+                return _syncManager.GetSnapshot();
+
+            case "setSyncTransport":
+            {
+                string t = GetString(payload, "transport", "Wifi");
+                var mode = t.Equals("bluetooth", StringComparison.OrdinalIgnoreCase)
+                    ? SyncTransportMode.Bluetooth
+                    : SyncTransportMode.Wifi;
+                _syncManager.SetTransport(mode);
+                return _syncManager.GetSnapshot();
+            }
+
+            case "startSyncHost":
+            {
+                string m = GetString(payload, "contentMode", "Track");
+                var mode = m.Equals("LiveSystemAudio", StringComparison.OrdinalIgnoreCase) ||
+                           m.Equals("live", StringComparison.OrdinalIgnoreCase)
+                    ? SyncContentMode.LiveSystemAudio
+                    : SyncContentMode.Track;
+                _syncManager.StartHost(mode);
+                return _syncManager.GetSnapshot();
+            }
+
+            case "stopSync":
+                _syncManager.StopSession();
+                return _syncManager.GetSnapshot();
+
+            case "pickTrackFile":
+            {
+                string? chosenPath = null;
+                if (_uiDispatcher.IsHandleCreated && !_uiDispatcher.IsDisposed)
+                {
+                    chosenPath = (string?)_uiDispatcher.Invoke(() =>
+                    {
+                        using var dlg = new OpenFileDialog
+                        {
+                            Title = "انتخاب فایل آهنگ برای پخش همزمان",
+                            Filter = "Audio Files|*.mp3;*.wav;*.m4a;*.aac;*.flac;*.ogg|All Files|*.*"
+                        };
+                        return dlg.ShowDialog(_uiDispatcher) == DialogResult.OK ? dlg.FileName : null;
+                    });
+                }
+                if (!string.IsNullOrWhiteSpace(chosenPath))
+                {
+                    _syncManager.SetHostTrackFile(chosenPath);
+                }
+                return _syncManager.GetSnapshot();
+            }
+
+            case "syncPlay":
+                _syncManager.HostPlayOrResume();
+                return _syncManager.GetSnapshot();
+
+            case "syncPause":
+                _syncManager.HostPause();
+                return _syncManager.GetSnapshot();
+
+            case "syncSeek":
+                _syncManager.HostSeek(GetLong(payload, "positionMs"));
+                return _syncManager.GetSnapshot();
+
+            case "syncPulse":
+                _syncManager.TriggerSyncPulse();
+                return true;
+
+            case "setSyncOffset":
+                _syncManager.SetSyncOffsetMs(GetInt(payload, "offsetMs"));
+                return _syncManager.GetSnapshot();
+
+            case "setSyncVolume":
+                _syncManager.SetGuestVolume(GetInt(payload, "volume", 100));
+                return true;
+
+            case "setSyncMuted":
+                _syncManager.SetGuestMuted(GetBool(payload, "muted"));
+                return _syncManager.GetSnapshot();
+
             default:
                 throw new InvalidOperationException($"Unknown action: {action}");
         }
@@ -321,6 +441,11 @@ public sealed class AppBridge : IDisposable
     private void OnEngineStateChanged(EngineSnapshot snapshot)
     {
         PostEvent("stateChanged", snapshot);
+    }
+
+    private void OnSyncStateChanged(SyncSnapshot snapshot)
+    {
+        PostEvent("syncStateChanged", snapshot);
     }
 
     private void OnEngineToastRaised(ToastMessage toast)
@@ -433,6 +558,13 @@ public sealed class AppBridge : IDisposable
         return fallback;
     }
 
+    private static long GetLong(JsonElement? payload, string prop, long fallback = 0)
+    {
+        if (payload.HasValue && payload.Value.TryGetProperty(prop, out var el) && el.TryGetInt64(out long val))
+            return val;
+        return fallback;
+    }
+
     private static bool GetBool(JsonElement? payload, string prop, bool fallback = false)
     {
         if (payload.HasValue && payload.Value.TryGetProperty(prop, out var el) &&
@@ -449,6 +581,8 @@ public sealed class AppBridge : IDisposable
         _meterTimer.Dispose();
         _engine.StateChanged -= OnEngineStateChanged;
         _engine.ToastRaised -= OnEngineToastRaised;
+        _syncManager.SyncStateChanged -= OnSyncStateChanged;
+        _syncManager.ToastRaised -= OnEngineToastRaised;
         _commandGate.Dispose();
     }
 }

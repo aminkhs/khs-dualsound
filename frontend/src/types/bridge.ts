@@ -104,6 +104,66 @@ export interface LevelMeterPayload {
   driftPpmB: number;
 }
 
+export type SyncRole = "Idle" | "Host" | "Guest";
+export type SyncContentMode = "Track" | "LiveSystemAudio";
+export type SyncTransportMode = "Wifi" | "Bluetooth";
+
+export interface RadarPeer {
+  deviceId: string;
+  name: string;
+  platform: string;
+  role: string;
+  mode: string;
+  transport: string;
+  address: string;
+  tcpPort: number;
+  httpPort: number;
+  udpPort: number;
+  trackTitle?: string | null;
+  isPlaying: boolean;
+  lastSeenUtcMs: number;
+}
+
+export interface ConnectedGuestInfo {
+  deviceId: string;
+  name: string;
+  platform: string;
+  transport: string;
+  rttMs: number;
+}
+
+export interface SyncTrackInfo {
+  id: string;
+  title: string;
+  durationMs: number;
+  sizeBytes: number;
+  mime: string;
+  httpPath: string;
+}
+
+export interface SyncSnapshot {
+  deviceId: string;
+  deviceName: string;
+  transport: SyncTransportMode;
+  role: SyncRole;
+  contentMode: SyncContentMode;
+  isPlaying: boolean;
+  positionMs: number;
+  syncOffsetMs: number;
+  guestVolumePercent: number;
+  guestMuted: boolean;
+  rttMs: number;
+  clockOffsetMs: number;
+  bluetoothAvailable: boolean;
+  localIps: string[];
+  currentTrack?: SyncTrackInfo | null;
+  connectedHostName?: string | null;
+  connectedHostPlatform?: string | null;
+  connectedHostTransport?: string | null;
+  radarPeers: RadarPeer[];
+  guests: ConnectedGuestInfo[];
+}
+
 export interface ToastMessage {
   id: string;
   kind: "info" | "success" | "warning" | "error";
@@ -125,6 +185,7 @@ declare global {
 
 type Listener = {
   onState: (s: EngineSnapshot) => void;
+  onSyncState?: (s: SyncSnapshot) => void;
   onLevels: (l: LevelMeterPayload) => void;
   onToast: (t: ToastMessage) => void;
 };
@@ -151,6 +212,8 @@ class HostBridge {
         } else if (msg?.type === "event") {
           if (msg.event === "stateChanged") {
             this.listeners.forEach((l) => l.onState(msg.data));
+          } else if (msg.event === "syncStateChanged") {
+            this.listeners.forEach((l) => l.onSyncState?.(msg.data));
           } else if (msg.event === "levels") {
             this.listeners.forEach((l) => l.onLevels(msg.data));
           } else if (msg.event === "toast") {
@@ -290,6 +353,9 @@ class HostBridge {
       case "setTheme":
         s.settings.theme = (payload?.theme as ThemeMode) || "Light";
         break;
+      case "getSyncState":
+      case "refreshRadar":
+        return createMockSyncState();
       default:
         break;
     }
@@ -382,6 +448,43 @@ function createBrowserMockState(): EngineSnapshot {
         }
       ]
     }
+  };
+}
+
+function createMockSyncState(): SyncSnapshot {
+  return {
+    deviceId: "mock-win-1",
+    deviceName: "موج لیمویی",
+    transport: "Wifi",
+    role: "Idle",
+    contentMode: "Track",
+    isPlaying: false,
+    positionMs: 0,
+    syncOffsetMs: 0,
+    guestVolumePercent: 100,
+    guestMuted: false,
+    rttMs: 0,
+    clockOffsetMs: 0,
+    bluetoothAvailable: true,
+    localIps: ["192.168.1.42"],
+    radarPeers: [
+      {
+        deviceId: "mock-android-1",
+        name: "آوای آبی",
+        platform: "android",
+        role: "host",
+        mode: "track",
+        transport: "wifi",
+        address: "192.168.1.85",
+        tcpPort: 48621,
+        httpPort: 48622,
+        udpPort: 48623,
+        trackTitle: "Demo Song",
+        isPlaying: false,
+        lastSeenUtcMs: Date.now()
+      }
+    ],
+    guests: []
   };
 }
 

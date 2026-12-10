@@ -5,7 +5,7 @@
 <h1 align="center">KHS DualSound (صدای دوگانه)</h1>
 
 <p align="center">
-  <strong>Windows 10/11 dual audio output router &amp; delay sync app — built with .NET 8, NAudio WASAPI, WebView2, React, and KHS Design System.</strong>
+  <strong>Cross-platform dual audio output &amp; synchronized playback for Windows 10/11 and Android 8+ — built with KHS Design System.</strong>
 </p>
 
 <p align="center">
@@ -16,32 +16,29 @@
 
 ---
 
-## Overview
+## Features (`v1.1.0`)
 
-**KHS DualSound** lets you route Windows system audio simultaneously to **two independent playback devices** (wired headphones + Bluetooth, two Bluetooth 5+ headphones, speaker + USB DAC, etc.) without the clutter of studio mixers like VoiceMeeter.
+### 1. Cross-Platform Radar & Sync (Android ↔ Android & Windows ↔ Android)
+- **SHAREit-Style Discovery Radar:** Automatic UDP broadcast discovery over **Wi-Fi / Mobile Hotspot** (default, lowest latency) plus **Bluetooth Classic RFCOMM** fallback.
+- **LocalSend-Style Device Aliases:** Every device receives a friendly default Persian alias (e.g., «موج لیمویی») with a one-tap **Rename («تغییر نام»)** control directly beneath the device name.
+- **Synchronized Track Party & Live System Audio:**
+  - Host an audio file (`MP3/M4A/WAV/FLAC`) and start playback across all connected Windows & Android devices at a synchronized NTP-calibrated timestamp (`±250 ms` per-device offset slider + `1 kHz` sync pulse).
+  - Broadcast **live system audio** from Windows (`WASAPI Loopback`) or Android 10+ (`AudioPlaybackCapture`) over low-latency `48 kHz` 5ms UDP packets.
 
-### Key Features
-- **Hybrid Routing Modes:**
-  - **Loopback Mirror Mode (Driverless):** Captures Output A via `WASAPI Loopback` and mirrors it to Output B immediately with zero virtual driver installation.
-  - **Virtual Hub Mode (VB-Cable / Virtual Audio Driver):** Automatically switches Windows default playback to the virtual hub via COM `IPolicyConfig`, provides independent software volume (`0–120%` with soft limiter), mute, and delay on both channels, and safely restores your previous Windows default device on stop, exit, or crash recovery.
-- **Sync Delay (`0–500 ms`) & `1 kHz` Sync Test Pulse:** Align wired headphones with Bluetooth latency (including a one-click `+150 ms` Bluetooth preset) using click-free crossfaded delay lines.
-- **Sample-Rate & Clock-Drift Compensation:** 4-point Hermite cubic resampler (`44.1 kHz` ↔ `48 kHz` ↔ `96 kHz`) with adaptive `±0.5%` micro-drift compensation for long sessions.
-- **Hot-Plug & Bluetooth Resilience:** Watches `IMMNotificationClient` device changes; if one headset disconnects, the other keeps playing and auto-reconnects when the device returns.
-- **KHS Design System UI (Persian RTL + Dark/Light/System):** Built on `KHS Design System` tokens with offline bundled `Estedad` & `Inter` fonts, System Tray minimize, and `Ctrl+Alt+D` global hotkey.
-- **Landing & Analytics Tracker (`server-cpanel/`):** Includes the Persian landing page for `dualsound.aminkhs.com`, tracked `/download/windows` endpoint, and WordPress-ready JSON stats API (`/api/stats`).
+### 2. Windows Local Dual-Output Router
+- **Hybrid Modes:** Instant driverless **Loopback Mirror** mode + full **Virtual Hub** (`VB-Cable` / virtual driver) mode with automatic Windows default device switch & crash-safe restore.
+- **Per-Output Control:** Independent volume (`0–120%` with soft limiter), mute, click-free delay (`0–500 ms` + `+150 ms` Bluetooth preset), Hermite sample-rate resampling (`44.1/48/96 kHz`), clock-drift compensation, and 4-stage WASAPI/WaveOut fallback.
 
 ---
 
-## Download (Windows 10/11 64-bit)
+## Downloads (`v1.1.0`)
 
-Download the self-contained portable release (`v1.0.1`, `68.3 MB`, no `.NET` install required) from:
-- **[dualsound.aminkhs.com](https://dualsound.aminkhs.com)**
-- **[GitHub Releases](https://github.com/aminkhs/khs-dualsound/releases/tag/v1.0.1)**
+| Platform | File | Size | SHA-256 |
+|---|---|---|---|
+| **Windows 10/11 (x64 Portable)** | `khs-dualsound-windows-portable-v1.1.0.zip` | `68.4 MB` | `07b1161f01bfa9e0f8188d2d467551be522bbbd457f1f06ed66211db80f7eb72` |
+| **Android 8+ (Signed APK)** | `khs-dualsound-android-v1.1.0.apk` | `1.45 MB` | `23ce8ba9eccb8238d1df771517e32d3be2f6b021e55f5295f905365e55712efa` |
 
-`SHA-256 (khs-dualsound-windows-portable-v1.0.1.zip):`
-```text
-2e8f4c2afe2ecc060dc2c72b530faf3753a732f1262e78fdf6a466f207791e72
-```
+Download from **[dualsound.aminkhs.com](https://dualsound.aminkhs.com)** or **[GitHub Releases v1.1.0](https://github.com/aminkhs/khs-dualsound/releases/tag/v1.1.0)**.
 
 ---
 
@@ -50,9 +47,10 @@ Download the self-contained portable release (`v1.0.1`, `68.3 MB`, no `.NET` ins
 ```text
 KhsDualSound/
 ├── src/
-│   ├── KhsDualSound.App/       # .NET 8 WinForms + WebView2 host & WASAPI DSP engine
-│   └── KhsDualSound.Tests/     # xUnit DSP, bridge parsing, channel mapping & settings tests
+│   ├── KhsDualSound.App/       # .NET 8 WinForms + WebView2 + WASAPI & Sync engine
+│   └── KhsDualSound.Tests/     # xUnit tests (26 tests)
 ├── frontend/                   # React + TypeScript + Vite UI (KHS Design System)
+├── android/                    # Kotlin + Jetpack Compose Android app + Foreground Service
 ├── server-cpanel/              # PHP 8.1+ / SQLite landing page & download/stats tracker
 ├── packaging/                  # Portable build script & Inno Setup installer script
 └── assets/                     # App icon assets
@@ -62,24 +60,15 @@ KhsDualSound/
 
 ## Build & Test from Source
 
-### Prerequisites
-- `.NET 8 SDK` (`8.0.x`)
-- `Node.js` (`20+`) & `npm`
-- Windows 10/11 with `Microsoft Edge WebView2 Runtime`
-
-### Commands
 ```powershell
-# 1. Build frontend bundle into src/KhsDualSound.App/wwwroot
-cd frontend
-npm install
-npm run build
-cd ..
-
-# 2. Run unit tests (22 tests)
+# Windows (.NET 8 + React/Vite)
+cd frontend && npm install && npm run build && cd ..
 dotnet test KhsDualSound.sln -c Release
-
-# 3. Publish self-contained win-x64 portable package
 powershell -ExecutionPolicy Bypass -File .\packaging\build-release.ps1
+
+# Android (JDK 17 + Android SDK)
+cd android
+.\gradlew.bat testDebugUnitTest assembleRelease
 ```
 
 ---

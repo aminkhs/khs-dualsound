@@ -3,13 +3,18 @@ import { OutputCard } from "./components/OutputCard";
 import { SettingsDrawer } from "./components/SettingsDrawer";
 import { SmartBanner } from "./components/SmartBanner";
 import { StatusHeroCard } from "./components/StatusHeroCard";
+import { SyncRadarView } from "./components/SyncRadarView";
 import { ToastContainer } from "./components/ToastContainer";
-import { TopBar } from "./components/TopBar";
+import { TopBar, type AppViewTab } from "./components/TopBar";
 import {
   hostBridge,
   type EngineSnapshot,
   type LevelMeterPayload,
+  type RadarPeer,
   type RoutingMode,
+  type SyncContentMode,
+  type SyncSnapshot,
+  type SyncTransportMode,
   type ThemeMode,
   type ToastMessage
 } from "./types/bridge";
@@ -30,7 +35,9 @@ function resolveEffectiveTheme(theme: ThemeMode): "light" | "dark" {
 }
 
 export function App() {
+  const [activeTab, setActiveTab] = useState<AppViewTab>("local");
   const [snapshot, setSnapshot] = useState<EngineSnapshot | null>(null);
+  const [syncSnapshot, setSyncSnapshot] = useState<SyncSnapshot | null>(null);
   const [initError, setInitError] = useState<string | null>(null);
   const [levels, setLevels] = useState<LevelMeterPayload>(EMPTY_LEVELS);
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
@@ -54,6 +61,12 @@ export function App() {
       .catch((err) => {
         setInitError(err instanceof Error ? err.message : String(err));
       });
+    hostBridge
+      .invoke<SyncSnapshot>("getSyncState")
+      .then((sync) => {
+        setSyncSnapshot(sync);
+      })
+      .catch(() => {});
   }, []);
 
   useEffect(() => {
@@ -67,12 +80,22 @@ export function App() {
         if (active) setInitError(err instanceof Error ? err.message : String(err));
       });
 
+    hostBridge
+      .invoke<SyncSnapshot>("getSyncState")
+      .then((sync) => {
+        if (active) setSyncSnapshot(sync);
+      })
+      .catch(() => {});
+
     const unsub = hostBridge.subscribe({
       onState: (next) => {
         if (active) {
           setInitError(null);
           setSnapshot(next);
         }
+      },
+      onSyncState: (nextSync) => {
+        if (active) setSyncSnapshot(nextSync);
       },
       onLevels: (lv) => {
         if (active) setLevels(lv);
@@ -106,9 +129,13 @@ export function App() {
   const runAction = async (action: string, payload?: Record<string, unknown>) => {
     setBusy(true);
     try {
-      const result = await hostBridge.invoke<EngineSnapshot>(action, payload);
-      if (result && typeof result === "object" && "outputA" in result) {
-        setSnapshot(result);
+      const result = await hostBridge.invoke<EngineSnapshot | SyncSnapshot>(action, payload);
+      if (result && typeof result === "object") {
+        if ("outputA" in result) {
+          setSnapshot(result as EngineSnapshot);
+        } else if ("radarPeers" in result) {
+          setSyncSnapshot(result as SyncSnapshot);
+        }
       }
     } catch (err) {
       pushToast({
@@ -154,7 +181,6 @@ export function App() {
   };
 
   const handleVolumeChange = (channel: "A" | "B", volume: number) => {
-    // Optimistic smooth slider update
     setSnapshot((prev) => {
       if (!prev) return prev;
       return {
@@ -181,63 +207,97 @@ export function App() {
   return (
     <main className="app-shell">
       <TopBar
+        activeTab={activeTab}
         mode={snapshot.mode}
         theme={snapshot.settings.theme}
         virtualDriverAvailable={snapshot.virtualDriverAvailable}
+        onTabChange={setActiveTab}
         onModeChange={(mode: RoutingMode) => runAction("setMode", { mode })}
         onCycleTheme={cycleTheme}
         onOpenSettings={() => setSettingsOpen(true)}
         onMinimizeToTray={() => hostBridge.invoke("minimizeToTray")}
       />
 
-      <StatusHeroCard
-        snapshot={snapshot}
-        levels={levels}
-        busy={busy}
-        onToggle={() => runAction("toggle")}
-        onSyncTest={() => hostBridge.invoke("syncTest")}
-        onSwap={() => runAction("swapOutputs")}
-      />
+      {activeTab === "local" ? (
+        <>
+          <StatusHeroCard
+            snapshot={snapshot}
+            levels={levels}
+            busy={busy}
+            onToggle={() => runAction("toggle")}
+            onSyncTest={() => hostBridge.invoke("syncTest")}
+            onSwap={() => runAction("swapOutputs")}
+          />
 
-      <section className="outputs-grid" aria-label="خروجی‌های صدا">
-        <OutputCard
-          channel="A"
-          mode={snapshot.mode}
-          isRunning={snapshot.isRunning}
-          runtime={snapshot.outputA}
-          peakLevel={levels.peakA}
-          devices={snapshot.devices}
-          otherSelectedDeviceId={snapshot.outputB.deviceId}
-          activeVirtualDeviceId={snapshot.activeVirtualDeviceId}
-          onSelectDevice={(deviceId) => runAction("setOutputDevice", { channel: "A", deviceId })}
-          onVolumeChange={(v) => handleVolumeChange("A", v)}
-          onToggleMute={() => runAction("setMuted", { channel: "A", muted: !snapshot.outputA.muted })}
-          onDelayChange={(ms) => handleDelayChange("A", ms)}
+          <section className="outputs-grid" aria-label="خروجی‌های صدا">
+            <OutputCard
+              channel="A"
+              mode={snapshot.mode}
+              isRunning={snapshot.isRunning}
+              runtime={snapshot.outputA}
+              peakLevel={levels.peakA}
+              devices={snapshot.devices}
+              otherSelectedDeviceId={snapshot.outputB.deviceId}
+              activeVirtualDeviceId={snapshot.activeVirtualDeviceId}
+              onSelectDevice={(deviceId) => runAction("setOutputDevice", { channel: "A", deviceId })}
+              onVolumeChange={(v) => handleVolumeChange("A", v)}
+              onToggleMute={() => runAction("setMuted", { channel: "A", muted: !snapshot.outputA.muted })}
+              onDelayChange={(ms) => handleDelayChange("A", ms)}
+            />
+
+            <OutputCard
+              channel="B"
+              mode={snapshot.mode}
+              isRunning={snapshot.isRunning}
+              runtime={snapshot.outputB}
+              peakLevel={levels.peakB}
+              devices={snapshot.devices}
+              otherSelectedDeviceId={snapshot.outputA.deviceId}
+              activeVirtualDeviceId={snapshot.activeVirtualDeviceId}
+              onSelectDevice={(deviceId) => runAction("setOutputDevice", { channel: "B", deviceId })}
+              onVolumeChange={(v) => handleVolumeChange("B", v)}
+              onToggleMute={() => runAction("setMuted", { channel: "B", muted: !snapshot.outputB.muted })}
+              onDelayChange={(ms) => handleDelayChange("B", ms)}
+            />
+          </section>
+
+          <SmartBanner
+            snapshot={snapshot}
+            onRestoreDefault={() => runAction("restoreDefaultDevice")}
+            onRefreshDevices={() => runAction("refreshDevices")}
+            onOpenExternalUrl={(url) => hostBridge.invoke("openExternalUrl", { url })}
+            onSwitchToMirror={() => runAction("setMode", { mode: "LoopbackMirror" })}
+          />
+        </>
+      ) : syncSnapshot ? (
+        <SyncRadarView
+          sync={syncSnapshot}
+          busy={busy}
+          onRefreshRadar={() => runAction("refreshRadar")}
+          onSetDeviceName={(name) => runAction("setDeviceName", { name })}
+          onSetTransport={(transport: SyncTransportMode) => runAction("setSyncTransport", { transport })}
+          onStartHost={(contentMode: SyncContentMode) => runAction("startSyncHost", { contentMode })}
+          onStopSync={() => runAction("stopSync")}
+          onPickTrack={() => runAction("pickTrackFile")}
+          onPlay={() => runAction("syncPlay")}
+          onPause={() => runAction("syncPause")}
+          onSeek={(positionMs) => runAction("syncSeek", { positionMs })}
+          onSyncPulse={() => hostBridge.invoke("syncPulse")}
+          onJoinPeer={(peer: RadarPeer) => runAction("joinRadarPeer", { peer })}
+          onJoinManualIp={(ip: string) => runAction("joinManualHost", { ip })}
+          onSetOffset={(offsetMs) => {
+            setSyncSnapshot((prev) => (prev ? { ...prev, syncOffsetMs: offsetMs } : prev));
+            hostBridge.invoke("setSyncOffset", { offsetMs }).catch(() => {});
+          }}
+          onSetVolume={(volume) => {
+            setSyncSnapshot((prev) => (prev ? { ...prev, guestVolumePercent: volume } : prev));
+            hostBridge.invoke("setSyncVolume", { volume }).catch(() => {});
+          }}
+          onSetMuted={(muted) => runAction("setSyncMuted", { muted })}
         />
-
-        <OutputCard
-          channel="B"
-          mode={snapshot.mode}
-          isRunning={snapshot.isRunning}
-          runtime={snapshot.outputB}
-          peakLevel={levels.peakB}
-          devices={snapshot.devices}
-          otherSelectedDeviceId={snapshot.outputA.deviceId}
-          activeVirtualDeviceId={snapshot.activeVirtualDeviceId}
-          onSelectDevice={(deviceId) => runAction("setOutputDevice", { channel: "B", deviceId })}
-          onVolumeChange={(v) => handleVolumeChange("B", v)}
-          onToggleMute={() => runAction("setMuted", { channel: "B", muted: !snapshot.outputB.muted })}
-          onDelayChange={(ms) => handleDelayChange("B", ms)}
-        />
-      </section>
-
-      <SmartBanner
-        snapshot={snapshot}
-        onRestoreDefault={() => runAction("restoreDefaultDevice")}
-        onRefreshDevices={() => runAction("refreshDevices")}
-        onOpenExternalUrl={(url) => hostBridge.invoke("openExternalUrl", { url })}
-        onSwitchToMirror={() => runAction("setMode", { mode: "LoopbackMirror" })}
-      />
+      ) : (
+        <div className="khs-card">در حال راه‌اندازی رادار همگام‌سازی...</div>
+      )}
 
       <SettingsDrawer
         open={settingsOpen}

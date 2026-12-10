@@ -1,5 +1,7 @@
 Options -Indexes
 
+AddType application/vnd.android.package-archive .apk
+
 <IfModule mod_rewrite.c>
     RewriteEngine On
 
@@ -7,7 +9,7 @@ Options -Indexes
     RewriteRule ^(config|db)\.php$ - [F,L]
     RewriteRule ^storage/ - [F,L]
 
-    # Clean tracked download route: /download/windows -> download.php?platform=windows
+    # Clean tracked download route: /download/windows or /download/android
     RewriteRule ^download/([a-zA-Z0-9_-]+)/?$ download.php?platform=$1 [QSA,L]
 
     # Tracker & WordPress integration endpoints

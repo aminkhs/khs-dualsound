@@ -72,6 +72,10 @@ public sealed class AppSettings
     public bool StartWithWindows { get; set; }
     public bool GlobalHotkeyEnabled { get; set; } = true;
     public string GlobalHotkey { get; set; } = "Ctrl+Alt+D";
+    public string? DeviceId { get; set; }
+    public string? DeviceName { get; set; }
+    public string SyncTransport { get; set; } = "wifi";
+    public int SyncOffsetMs { get; set; }
     public List<AudioPreset> Presets { get; set; } = new();
 }
 

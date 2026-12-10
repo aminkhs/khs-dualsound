@@ -63,7 +63,7 @@ try {
     $uniqueVisitors = (int) $pdo->query('SELECT COUNT(DISTINCT ip_hash) FROM page_visits')->fetchColumn();
     $totalCustomEvents = (int) $pdo->query('SELECT COUNT(*) FROM custom_events')->fetchColumn();
 
-    $byPlatform = ['windows' => 0];
+    $byPlatform = ['windows' => 0, 'android' => 0];
     foreach ($pdo->query('SELECT platform, COUNT(*) AS cnt FROM download_events GROUP BY platform') as $row) {
         $byPlatform[(string)$row['platform']] = (int)$row['cnt'];
     }
@@ -104,10 +104,21 @@ try {
             'subtitle' => APP_SUBTITLE,
             'domain' => SITE_URL,
             'github_url' => GITHUB_URL,
-            'platform' => 'windows',
             'version' => WIN_VERSION,
-            'size_mb' => WIN_SIZE_MB,
-            'sha256' => WIN_SHA256,
+            'platforms' => [
+                'windows' => [
+                    'version' => WIN_VERSION,
+                    'size_mb' => WIN_SIZE_MB,
+                    'sha256' => WIN_SHA256,
+                    'download_url' => SITE_URL . '/download/windows',
+                ],
+                'android' => [
+                    'version' => APK_VERSION,
+                    'size_mb' => APK_SIZE_MB,
+                    'sha256' => APK_SHA256,
+                    'download_url' => SITE_URL . '/download/android',
+                ],
+            ],
             'download_url' => SITE_URL . '/download/windows',
         ],
         'totals' => [

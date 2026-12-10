@@ -21,15 +21,21 @@ define('MYSQL_PASS', '');
 // Project & GitHub Metadata
 define('APP_SLUG', 'khs-dualsound');
 define('APP_TITLE', 'KHS DualSound');
-define('APP_SUBTITLE', 'پخش همزمان صدا روی دو خروجی در ویندوز');
+define('APP_SUBTITLE', 'پخش همزمان صدا روی دو خروجی و همگام‌سازی موبایل و ویندوز');
 define('GITHUB_REPO', 'aminkhs/khs-dualsound');
 define('GITHUB_URL', 'https://github.com/aminkhs/khs-dualsound');
 
-// Windows Release Metadata (matched to dist/khs-dualsound-windows-portable-v1.0.1.zip)
-define('WIN_VERSION', '1.0.1');
-define('WIN_FILENAME', 'khs-dualsound-windows-portable-v1.0.1.zip');
-define('WIN_SIZE_MB', '68.3 MB');
-define('WIN_SHA256', '2e8f4c2afe2ecc060dc2c72b530faf3753a732f1262e78fdf6a466f207791e72');
+// Windows Release Metadata (matched to dist/khs-dualsound-windows-portable-v1.1.0.zip)
+define('WIN_VERSION', '1.1.0');
+define('WIN_FILENAME', 'khs-dualsound-windows-portable-v1.1.0.zip');
+define('WIN_SIZE_MB', '68.4 MB');
+define('WIN_SHA256', '07b1161f01bfa9e0f8188d2d467551be522bbbd457f1f06ed66211db80f7eb72');
+
+// Android Release Metadata (matched to dist/khs-dualsound-android-v1.1.0.apk)
+define('APK_VERSION', '1.1.0');
+define('APK_FILENAME', 'khs-dualsound-android-v1.1.0.apk');
+define('APK_SIZE_MB', '1.45 MB');
+define('APK_SHA256', '23ce8ba9eccb8238d1df771517e32d3be2f6b021e55f5295f905365e55712efa');
 
 // WordPress (aminkhs.com) Tracker Integration
 define('STATS_PUBLIC_SUMMARY', true);
@@ -47,7 +53,17 @@ function khs_download_catalog(): array {
             'label' => 'Windows 10/11 (x64 Portable)',
             'version' => WIN_VERSION,
             'filename' => WIN_FILENAME,
+            'size_mb' => WIN_SIZE_MB,
+            'sha256' => WIN_SHA256,
             'mime' => 'application/zip',
+        ],
+        'android' => [
+            'label' => 'Android 8+ (APK)',
+            'version' => APK_VERSION,
+            'filename' => APK_FILENAME,
+            'size_mb' => APK_SIZE_MB,
+            'sha256' => APK_SHA256,
+            'mime' => 'application/vnd.android.package-archive',
         ],
     ];
 }

@@ -824,3 +824,179 @@ html, body {
   padding: 4px;
   display: flex;
 }
+
+/* ── SHAREit-style Dark Radar ─────────────────────────────────────────── */
+.radar-hero-card {
+  background: #161715;
+  color: #FFFFFF;
+  border-radius: var(--khs-radius-feature);
+  padding: var(--khs-space-6);
+  display: grid;
+  gap: var(--khs-space-4);
+  box-shadow: var(--khs-shadow);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.radar-stage {
+  position: relative;
+  height: 310px;
+  width: 100%;
+  overflow: hidden;
+  border-radius: 28px;
+  background: radial-gradient(circle at center, rgba(212, 250, 86, 0.08) 0%, rgba(22, 23, 21, 0.96) 72%);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.radar-ring {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  border-radius: 50%;
+  border: 1px dashed rgba(212, 250, 86, 0.22);
+  pointer-events: none;
+}
+
+.radar-ring--1 { width: 130px; height: 130px; }
+.radar-ring--2 { width: 220px; height: 220px; }
+.radar-ring--3 { width: 310px; height: 310px; }
+
+.radar-sweep {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 320px;
+  height: 320px;
+  margin-top: -160px;
+  margin-left: -160px;
+  border-radius: 50%;
+  background: conic-gradient(from 0deg, rgba(212, 250, 86, 0.24) 0deg, rgba(212, 250, 86, 0) 68deg);
+  animation: khs-radar-spin 4.2s linear infinite;
+  pointer-events: none;
+}
+
+@keyframes khs-radar-spin {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .radar-sweep { animation: none; }
+}
+
+.radar-center-node {
+  position: relative;
+  z-index: 3;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  text-align: center;
+}
+
+.radar-self-avatar {
+  width: 54px;
+  height: 54px;
+  border-radius: 50%;
+  background: var(--khs-lime);
+  color: #161715;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 0 0 0 6px rgba(212, 250, 86, 0.18);
+}
+
+.radar-self-name {
+  font-size: 14px;
+  font-weight: 750;
+  color: #FFFFFF;
+}
+
+.radar-rename-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 10px;
+  border-radius: var(--khs-radius-pill);
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  background: rgba(255, 255, 255, 0.08);
+  color: #E8E9E4;
+  font: 600 11px/1.2 var(--khs-font);
+  cursor: pointer;
+}
+
+.radar-rename-btn:hover {
+  background: rgba(255, 255, 255, 0.16);
+}
+
+.radar-rename-form {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.radar-peer-node {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  z-index: 4;
+  background: rgba(28, 30, 26, 0.92);
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  border-radius: 18px;
+  padding: 8px 12px;
+  color: #FFFFFF;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  cursor: pointer;
+  transition: transform var(--khs-speed-fast), border-color var(--khs-speed-fast);
+}
+
+.radar-peer-node:hover {
+  transform: translate(-50%, -50%) scale(1.05);
+  border-color: var(--khs-lime);
+}
+
+.radar-peer-node--host {
+  border-color: var(--khs-lime);
+}
+
+.radar-peer-avatar {
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  background: var(--khs-sky);
+  color: var(--khs-sky-ink);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.radar-peer-node--host .radar-peer-avatar {
+  background: var(--khs-mint);
+  color: var(--khs-mint-ink);
+}
+
+.radar-peer-name {
+  font-size: 12px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.radar-peer-tag {
+  font-size: 10px;
+  color: #BAC0B5;
+  white-space: nowrap;
+}
+
+.radar-footer-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  font-size: 13px;
+  color: #BAC0B5;
+}
