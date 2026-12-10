@@ -10,7 +10,7 @@
     <ApplicationIcon>Assets\app.ico</ApplicationIcon>
     <AssemblyName>KhsDualSound</AssemblyName>
     <RootNamespace>KhsDualSound.App</RootNamespace>
-    <Version>1.1.0</Version>
+    <Version>1.1.1</Version>
     <Authors>KHS</Authors>
     <Product>KHS DualSound</Product>
     <Description>Windows Dual-Audio Output Router &amp; Sync Engine</Description>

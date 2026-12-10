@@ -49,6 +49,67 @@ function formatTime(ms: number): string {
   return `${m}:${s.toString().padStart(2, "0")}`;
 }
 
+function formatOffsetMs(ms: number): string {
+  if (ms > 0) return `+${ms} ms`;
+  return `${ms} ms`;
+}
+
+interface SyncDelayControlProps {
+  offsetMs: number;
+  role: "Host" | "Guest";
+  contentMode: SyncContentMode;
+  onSetOffset: (offsetMs: number) => void;
+}
+
+function SyncDelayControl({ offsetMs, role, contentMode, onSetOffset }: SyncDelayControlProps) {
+  const clampOffset = (val: number) => Math.max(-1000, Math.min(1000, Math.round(val / 5) * 5));
+
+  const helperText =
+    contentMode === "Track"
+      ? "اگر صدای این دستگاه جلوتر است مقدار را مثبت (+) و اگر عقب‌تر است منفی (−) کنید (اعمال لحظه‌ای)."
+      : role === "Host"
+        ? "در صدای زنده ویندوز، مقدار مثبت به ارسال استریم تأخیر اضافه می‌کند (برای تأخیر روی اسپیکر خود ویندوز از حالت آهنگ همزمان یا هاب مجازی استفاده کنید)."
+        : "مقدار مثبت روی این دستگاه تأخیر ایجاد می‌کند؛ برای کمترین تأخیر روی ۰ بگذارید.";
+
+  return (
+    <div className="control-block">
+      <div className="control-header">
+        <span className="control-label">تنظیم تأخیر همگام‌سازی (Delay)</span>
+        <span className="control-value">{formatOffsetMs(offsetMs)}</span>
+      </div>
+      <input
+        type="range"
+        className="khs-range"
+        min={-1000}
+        max={1000}
+        step={5}
+        value={offsetMs}
+        onChange={(e) => onSetOffset(clampOffset(Number(e.target.value)))}
+      />
+      <div className="delay-actions">
+        <div className="mini-pill-group">
+          <button type="button" className="mini-pill-btn" onClick={() => onSetOffset(clampOffset(offsetMs - 50))}>
+            <span className="tech-text">-50 ms</span>
+          </button>
+          <button type="button" className="mini-pill-btn" onClick={() => onSetOffset(clampOffset(offsetMs - 10))}>
+            <span className="tech-text">-10 ms</span>
+          </button>
+          <button type="button" className="mini-pill-btn" onClick={() => onSetOffset(0)}>
+            صفر
+          </button>
+          <button type="button" className="mini-pill-btn" onClick={() => onSetOffset(clampOffset(offsetMs + 10))}>
+            <span className="tech-text">+10 ms</span>
+          </button>
+          <button type="button" className="mini-pill-btn" onClick={() => onSetOffset(clampOffset(offsetMs + 50))}>
+            <span className="tech-text">+50 ms</span>
+          </button>
+        </div>
+      </div>
+      <p className="helper-note" style={{ marginTop: 6 }}>{helperText}</p>
+    </div>
+  );
+}
+
 export function SyncRadarView({
   sync,
   busy,
@@ -198,7 +259,7 @@ export function SyncRadarView({
                 </span>
                 <span className="radar-peer-name">{peer.name}</span>
                 <span className="radar-peer-tag">
-                  {isHost ? "میزبان" : "آماده"} • {peer.transport === "bluetooth" ? "BT" : "Wi-Fi"}
+                  {isHost ? "میزبان • اتصال" : "آماده • میزبان نیست"} • {peer.transport === "bluetooth" ? "BT" : "Wi-Fi"}
                 </span>
               </button>
             );
@@ -376,6 +437,13 @@ export function SyncRadarView({
             </div>
           )}
 
+          <SyncDelayControl
+            offsetMs={sync.syncOffsetMs}
+            role="Host"
+            contentMode={sync.contentMode}
+            onSetOffset={onSetOffset}
+          />
+
           <div className="control-block">
             <div className="control-header">
               <span className="control-label">دستگاه‌های متصل ({sync.guests.length})</span>
@@ -456,34 +524,12 @@ export function SyncRadarView({
             </div>
           </div>
 
-          <div className="control-block">
-            <div className="control-header">
-              <span className="control-label">تنظیم دقیق همگام‌سازی (Offset)</span>
-              <span className="control-value">{sync.syncOffsetMs} ms</span>
-            </div>
-            <input
-              type="range"
-              className="khs-range"
-              min={-250}
-              max={250}
-              step={5}
-              value={sync.syncOffsetMs}
-              onChange={(e) => onSetOffset(Number(e.target.value))}
-            />
-            <div className="delay-actions">
-              <div className="mini-pill-group">
-                <button type="button" className="mini-pill-btn" onClick={() => onSetOffset(sync.syncOffsetMs - 10)}>
-                  <span className="tech-text">-10 ms</span>
-                </button>
-                <button type="button" className="mini-pill-btn" onClick={() => onSetOffset(0)}>
-                  صفر
-                </button>
-                <button type="button" className="mini-pill-btn" onClick={() => onSetOffset(sync.syncOffsetMs + 10)}>
-                  <span className="tech-text">+10 ms</span>
-                </button>
-              </div>
-            </div>
-          </div>
+          <SyncDelayControl
+            offsetMs={sync.syncOffsetMs}
+            role="Guest"
+            contentMode={sync.contentMode}
+            onSetOffset={onSetOffset}
+          />
         </section>
       )}
     </div>

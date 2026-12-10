@@ -36,12 +36,15 @@ import java.io.File
 import java.io.FileOutputStream
 import java.io.InputStreamReader
 import java.io.OutputStreamWriter
+import java.net.ConnectException
 import java.net.DatagramPacket
 import java.net.DatagramSocket
 import java.net.HttpURLConnection
 import java.net.InetAddress
+import java.net.InetSocketAddress
 import java.net.ServerSocket
 import java.net.Socket
+import java.net.SocketTimeoutException
 import java.net.URL
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
@@ -84,6 +87,7 @@ class SyncCoordinator(private val context: Context) {
     private var anchorServerTimeMs = 0L
     private val liveSeq = AtomicLong(0L)
     private var hostProgressJob: Job? = null
+    private val hostLiveDelayLine = PacketDelayLine()
 
     // Guest state
     private var guestTcpSocket: Socket? = null
@@ -93,8 +97,10 @@ class SyncCoordinator(private val context: Context) {
     private var guestJob: Job? = null
     private var guestPingJob: Job? = null
     private var guestUdpJob: Job? = null
-    private var minPingRtt = Long.MAX_VALUE
+    private val clockSyncTracker = ClockSyncTracker()
     private var clockOffsetMs = 0L
+    private var guestAnchorPosMs = 0L
+    private var guestAnchorServerMs = 0L
     private val pingSeq = AtomicInteger(0)
     private var guestTrackFile: File? = null
     private var btTrackStream: FileOutputStream? = null
@@ -157,7 +163,6 @@ class SyncCoordinator(private val context: Context) {
     // ── Host Operations ─────────────────────────────────────────────────────
 
     fun startTrackHostWithUri(uri: Uri) {
-        stopSessionInternal()
         val (title, durationMs) = audioEngine.probeTrackDurationMs(uri)
         val cachedFile = copyUriToTempTrackFile(uri)
         if (cachedFile == null) {
@@ -165,8 +170,6 @@ class SyncCoordinator(private val context: Context) {
             return
         }
 
-        hostTrackUri = uri
-        hostTrackFile = cachedFile
         val trackInfo = SyncTrackInfo(
             id = UUID.randomUUID().toString().replace("-", "").take(12),
             title = title,
@@ -176,8 +179,53 @@ class SyncCoordinator(private val context: Context) {
             httpPath = "/track"
         )
 
-        startHostServers(SyncContentMode.TRACK, trackInfo, useMediaProjection = false)
-        _state.update { it.copy(statusMessage = "فایل آماده پخش همزمان است: $title") }
+        val alreadyHosting = _state.value.role == SyncRole.HOST &&
+            hostControlServer?.isClosed == false &&
+            hostHttpServer?.isClosed == false
+
+        if (alreadyHosting) {
+            audioEngine.stopAll()
+        hostLiveDelayLine.clear()
+        clockSyncTracker.reset()
+        guestAnchorPosMs = 0L
+        guestAnchorServerMs = 0L
+            hostTrackUri = uri
+            hostTrackFile = cachedFile
+            anchorPositionMs = 0L
+            anchorServerTimeMs = 0L
+            _state.update {
+                it.copy(
+                    contentMode = SyncContentMode.TRACK,
+                    currentTrack = trackInfo,
+                    isPlaying = false,
+                    positionMs = 0L,
+                    statusMessage = "فایل آماده پخش همزمان است: $title"
+                )
+            }
+            val metaMsg = JSONObject()
+                .put("type", "track_meta")
+                .put(
+                    "track",
+                    JSONObject()
+                        .put("id", trackInfo.id)
+                        .put("title", trackInfo.title)
+                        .put("durationMs", trackInfo.durationMs)
+                        .put("sizeBytes", trackInfo.sizeBytes)
+                        .put("mime", trackInfo.mime)
+                        .put("httpPath", trackInfo.httpPath)
+                )
+            broadcastToGuests(metaMsg)
+            guests.values.filter { it.transport == "bluetooth" }.forEach { conn ->
+                streamFileChunksBluetooth(conn, trackInfo.id, cachedFile)
+            }
+            radar.triggerImmediateRefresh(scope)
+        } else {
+            stopSessionInternal()
+            hostTrackUri = uri
+            hostTrackFile = cachedFile
+            startHostServers(SyncContentMode.TRACK, trackInfo, useMediaProjection = false)
+            _state.update { it.copy(statusMessage = "فایل آماده پخش همزمان است: $title") }
+        }
     }
 
     fun startLiveSystemHost(projection: MediaProjection) {
@@ -188,11 +236,12 @@ class SyncCoordinator(private val context: Context) {
             val ts = System.currentTimeMillis()
             val seq = liveSeq.incrementAndGet()
             val packet = LiveAudioPacket.pack(seq, ts, pcmBytes)
+            val toSend = hostLiveDelayLine.pushAndPop(packet) ?: return@startSystemPlaybackCapture
             val sender = hostUdpSender ?: return@startSystemPlaybackCapture
             for (g in guests.values) {
                 if (g.transport == "wifi" && g.remoteAddress != null) {
                     try {
-                        sender.send(DatagramPacket(packet, packet.size, g.remoteAddress, g.udpPort))
+                        sender.send(DatagramPacket(toSend, toSend.size, g.remoteAddress, g.udpPort))
                     } catch (_: Throwable) {
                     }
                 }
@@ -207,6 +256,25 @@ class SyncCoordinator(private val context: Context) {
         trackInfo: SyncTrackInfo?,
         useMediaProjection: Boolean
     ) {
+        hostLiveDelayLine.clear()
+        hostLiveDelayLine.setDelayMs(_state.value.syncOffsetMs.coerceAtLeast(0))
+
+        try {
+            hostUdpSender = DatagramSocket()
+            hostControlServer = ServerSocket().apply {
+                reuseAddress = true
+                bind(InetSocketAddress(SyncProtocolConstants.CONTROL_TCP_PORT))
+            }
+            hostHttpServer = ServerSocket().apply {
+                reuseAddress = true
+                bind(InetSocketAddress(SyncProtocolConstants.TRACK_HTTP_PORT))
+            }
+        } catch (e: Throwable) {
+            _state.update { it.copy(statusMessage = "خطا در باز کردن پورت شبکه: ${e.message}") }
+            stopSession()
+            return
+        }
+
         _state.update {
             it.copy(
                 role = SyncRole.HOST,
@@ -219,16 +287,6 @@ class SyncCoordinator(private val context: Context) {
             )
         }
         SyncForegroundService.start(context, "میزبانی در KHS DualSound", useMediaProjection)
-
-        try {
-            hostUdpSender = DatagramSocket()
-            hostControlServer = ServerSocket(SyncProtocolConstants.CONTROL_TCP_PORT)
-            hostHttpServer = ServerSocket(SyncProtocolConstants.TRACK_HTTP_PORT)
-        } catch (e: Throwable) {
-            _state.update { it.copy(statusMessage = "خطا در باز کردن پورت شبکه: ${e.message}") }
-            stopSession()
-            return
-        }
 
         scope.launch(Dispatchers.IO) { acceptTcpGuestsLoop() }
         scope.launch(Dispatchers.IO) { acceptHttpTrackLoop() }
@@ -278,7 +336,7 @@ class SyncCoordinator(private val context: Context) {
                 .put("positionMs", posMs)
                 .put("serverTimeMs", targetServerMs)
         )
-        audioEngine.scheduleTrackPlayFile(scope, file, posMs, targetServerMs)
+        audioEngine.scheduleTrackPlayFile(scope, file, posMs, targetServerMs + st.syncOffsetMs)
         radar.triggerImmediateRefresh(scope)
     }
 
@@ -314,7 +372,7 @@ class SyncCoordinator(private val context: Context) {
                     .put("positionMs", clamped)
                     .put("serverTimeMs", targetMs)
             )
-            audioEngine.scheduleTrackPlayFile(scope, file, clamped, targetMs)
+            audioEngine.scheduleTrackPlayFile(scope, file, clamped, targetMs + st.syncOffsetMs)
         } else {
             broadcastToGuests(
                 JSONObject()
@@ -325,14 +383,15 @@ class SyncCoordinator(private val context: Context) {
     }
 
     fun triggerSyncPulse() {
-        if (_state.value.role != SyncRole.HOST) return
+        val st = _state.value
+        if (st.role != SyncRole.HOST) return
         val targetMs = System.currentTimeMillis() + 450L
         broadcastToGuests(
             JSONObject()
                 .put("type", "sync_pulse")
                 .put("serverTimeMs", targetMs)
         )
-        audioEngine.scheduleSyncPulse(scope, targetMs)
+        audioEngine.scheduleSyncPulse(scope, targetMs + st.syncOffsetMs)
         _state.update { it.copy(statusMessage = "پالس همگام‌سازی ارسال شد") }
     }
 
@@ -576,6 +635,12 @@ class SyncCoordinator(private val context: Context) {
         if (peer.transport == "bluetooth") {
             joinBluetooth(peer.address, peer.name)
         } else {
+            if (!peer.role.equals("host", ignoreCase = true)) {
+                _state.update {
+                    it.copy(statusMessage = "«${peer.name}» هنوز حالت میزبانی را فعال نکرده است — ابتدا روی آن دستگاه میزبانی را شروع کنید.")
+                }
+                return
+            }
             joinWifi(peer.address, peer.tcpPort)
         }
     }
@@ -588,6 +653,10 @@ class SyncCoordinator(private val context: Context) {
 
     private fun joinWifi(ip: String, port: Int) {
         stopSessionInternal()
+        audioEngine.setGuestLiveDelayMs(_state.value.syncOffsetMs.coerceAtLeast(0))
+        clockSyncTracker.reset()
+        clockOffsetMs = 0L
+
         _state.update {
             it.copy(
                 role = SyncRole.GUEST,
@@ -599,8 +668,42 @@ class SyncCoordinator(private val context: Context) {
         SyncForegroundService.start(context, "متصل به $ip", useMediaProjection = false)
 
         guestJob = scope.launch(Dispatchers.IO) {
+            var connectedSock: Socket? = null
+            var lastError: Throwable? = null
+            for (attempt in 1..3) {
+                if (!isActive) break
+                val candidate = Socket()
+                try {
+                    candidate.tcpNoDelay = true
+                    candidate.connect(InetSocketAddress(ip, port), 3500)
+                    connectedSock = candidate
+                    break
+                } catch (e: Throwable) {
+                    try { candidate.close() } catch (_: Throwable) {}
+                    lastError = e
+                    if (attempt < 3 && (e is ConnectException || e is SocketTimeoutException)) {
+                        delay(350)
+                        continue
+                    }
+                    break
+                }
+            }
+
+            if (connectedSock == null) {
+                if (isActive) {
+                    val friendly = when (lastError) {
+                        is ConnectException -> "اتصال به $ip:$port رد شد — مطمئن شوید روی میزبان حالت میزبانی فعال است و فایروال آن را مسدود نکرده."
+                        is SocketTimeoutException -> "پاسخی از $ip:$port دریافت نشد — هر دو دستگاه باید روی یک شبکه وای‌فای یا هات‌اسپات باشند."
+                        else -> "اتصال ناموفق بود: ${lastError?.message}"
+                    }
+                    _state.update { it.copy(statusMessage = friendly) }
+                    stopSession()
+                }
+                return@launch
+            }
+
             try {
-                val sock = Socket(ip, port).apply { tcpNoDelay = true }
+                val sock = connectedSock
                 val udp = DatagramSocket(0)
                 val udpPort = udp.localPort
                 val reader = BufferedReader(InputStreamReader(sock.getInputStream(), Charsets.UTF_8))
@@ -609,7 +712,7 @@ class SyncCoordinator(private val context: Context) {
                 guestTcpSocket = sock
                 guestUdpSocket = udp
                 guestWriter = writer
-                minPingRtt = Long.MAX_VALUE
+                clockSyncTracker.reset()
                 clockOffsetMs = 0L
 
                 sendToHost(
@@ -661,7 +764,7 @@ class SyncCoordinator(private val context: Context) {
                 val writer = BufferedWriter(OutputStreamWriter(sock.outputStream, Charsets.UTF_8))
                 guestBtSocket = sock
                 guestWriter = writer
-                minPingRtt = Long.MAX_VALUE
+                clockSyncTracker.reset()
                 clockOffsetMs = 0L
 
                 sendToHost(
@@ -766,10 +869,7 @@ class SyncCoordinator(private val context: Context) {
                             t3 = obj.optLong("t3"),
                             t4 = t4
                         )
-                        if (sample.rttMs <= minPingRtt + 6) {
-                            minPingRtt = sample.rttMs
-                            clockOffsetMs = sample.clockOffsetMs
-                        }
+                        clockOffsetMs = clockSyncTracker.addSample(sample)
                         _state.update { it.copy(rttMs = sample.rttMs.toInt(), clockOffsetMs = clockOffsetMs) }
                     }
 
@@ -791,6 +891,8 @@ class SyncCoordinator(private val context: Context) {
                     "play_at", "seek_at" -> {
                         val pos = obj.optLong("positionMs", 0L)
                         val serverMs = obj.optLong("serverTimeMs", System.currentTimeMillis())
+                        guestAnchorPosMs = pos
+                        guestAnchorServerMs = serverMs
                         val localTarget = serverMs - clockOffsetMs + _state.value.syncOffsetMs
                         _state.update { it.copy(isPlaying = true, positionMs = pos) }
                         guestTrackFile?.let { file ->
@@ -800,6 +902,7 @@ class SyncCoordinator(private val context: Context) {
 
                     "pause" -> {
                         val pos = obj.optLong("positionMs", 0L)
+                        guestAnchorPosMs = pos
                         audioEngine.stopTrackPlayer()
                         _state.update { it.copy(isPlaying = false, positionMs = pos) }
                     }
@@ -833,10 +936,19 @@ class SyncCoordinator(private val context: Context) {
                 }
                 guestTrackFile = outFile
 
+                // Refresh NTP pings on idle link after HTTP transfer finishes
+                repeat(3) {
+                    sendGuestPing()
+                    delay(80)
+                }
+
                 if (stateObj != null && stateObj.optBoolean("isPlaying", false)) {
                     val serverElapsed = ((System.currentTimeMillis() + clockOffsetMs) - stateObj.optLong("serverTimeMs")).coerceAtLeast(0L)
                     val targetPos = stateObj.optLong("positionMs", 0L) + serverElapsed + 400L
                     val localTarget = System.currentTimeMillis() + 400L + _state.value.syncOffsetMs
+                    guestAnchorPosMs = targetPos
+                    guestAnchorServerMs = System.currentTimeMillis() + clockOffsetMs + 400L
+                    _state.update { it.copy(isPlaying = true, positionMs = targetPos) }
                     audioEngine.scheduleTrackPlayFile(scope, outFile, targetPos, localTarget)
                 }
             } catch (e: Throwable) {
@@ -870,9 +982,27 @@ class SyncCoordinator(private val context: Context) {
     }
 
     fun setSyncOffsetMs(offsetMs: Int) {
-        val clamped = offsetMs.coerceIn(-250, 250)
+        val clamped = offsetMs.coerceIn(-1000, 1000)
         aliasStore.setSyncOffsetMs(clamped)
         _state.update { it.copy(syncOffsetMs = clamped) }
+
+        val nonNeg = clamped.coerceAtLeast(0)
+        hostLiveDelayLine.setDelayMs(nonNeg)
+        audioEngine.setGuestLiveDelayMs(nonNeg)
+
+        val st = _state.value
+        if (st.contentMode == SyncContentMode.TRACK && st.isPlaying) {
+            if (st.role == SyncRole.HOST) {
+                val refPosMs = anchorPositionMs + (System.currentTimeMillis() - anchorServerTimeMs).coerceAtLeast(0L)
+                val desiredMs = (refPosMs - clamped).coerceAtLeast(0L)
+                audioEngine.realignTrackPosition(scope, desiredMs)
+            } else if (st.role == SyncRole.GUEST) {
+                val nowServerMs = System.currentTimeMillis() + clockOffsetMs
+                val refPosMs = guestAnchorPosMs + (nowServerMs - guestAnchorServerMs).coerceAtLeast(0L)
+                val desiredMs = (refPosMs - clamped).coerceAtLeast(0L)
+                audioEngine.realignTrackPosition(scope, desiredMs)
+            }
+        }
     }
 
     fun setGuestVolume(percent: Int) {
@@ -903,6 +1033,10 @@ class SyncCoordinator(private val context: Context) {
         guestUdpJob = null
 
         audioEngine.stopAll()
+        hostLiveDelayLine.clear()
+        clockSyncTracker.reset()
+        guestAnchorPosMs = 0L
+        guestAnchorServerMs = 0L
 
         try { hostControlServer?.close() } catch (_: Throwable) {}
         try { hostHttpServer?.close() } catch (_: Throwable) {}

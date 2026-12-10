@@ -46,6 +46,7 @@ public sealed class SyncSessionManager : IDisposable
     private float[] _liveNormScratch = new float[8192];
     private readonly List<float> _liveAccum = new(2048);
     private uint _liveSeq;
+    private readonly PacketDelayLine _hostLiveDelayLine = new();
 
     // Guest state
     private TcpClient? _guestTcpClient;
@@ -63,11 +64,12 @@ public sealed class SyncSessionManager : IDisposable
     private AudioFileReader? _guestTrackReader;
     private IWavePlayer? _guestPlayer;
     private BufferedWaveProvider? _guestLiveBuffer;
+    private readonly PacketDelayLine _guestLiveDelayLine = new();
     private VolumeSampleProviderWrapper? _guestVolumeWrapper;
     private int _guestVolumePercent = 100;
     private bool _guestMuted;
     private CancellationTokenSource? _scheduledPlayCts;
-    private long _lastSyncPingRtt = long.MaxValue;
+    private readonly ClockSyncTracker _clockSyncTracker = new();
     private readonly ConcurrentDictionary<int, long> _pendingPings = new();
     private int _pingSeq;
 
@@ -101,6 +103,9 @@ public sealed class SyncSessionManager : IDisposable
             changed = true;
         }
         if (changed) _settingsService.SaveSettings(_settings);
+
+        _hostLiveDelayLine.DelayMs = Math.Max(0, _settings.SyncOffsetMs);
+        _guestLiveDelayLine.DelayMs = Math.Max(0, _settings.SyncOffsetMs);
 
         _radar = new RadarDiscoveryService(_settings.DeviceId, BuildSelfBeacon);
         _radar.PeersChanged += () => SyncStateChanged?.Invoke(GetSnapshot());
@@ -204,17 +209,20 @@ public sealed class SyncSessionManager : IDisposable
 
         lock (_lock)
         {
-            _role = SyncRole.Host;
             _contentMode = contentMode;
             _isPlaying = false;
             _anchorPositionMs = 0;
+            _hostLiveDelayLine.Clear();
+            _hostLiveDelayLine.DelayMs = Math.Max(0, _settings.SyncOffsetMs);
             _sessionCts = new CancellationTokenSource();
             var token = _sessionCts.Token;
 
             _controlTcpListener = new TcpListener(IPAddress.Any, SyncProtocol.ControlTcpPort);
+            _controlTcpListener.Server.SetSocketOption(SocketOptionLevel.Socket, SocketOptionName.ReuseAddress, true);
             _controlTcpListener.Start();
 
             _httpTrackListener = new TcpListener(IPAddress.Any, SyncProtocol.TrackHttpPort);
+            _httpTrackListener.Server.SetSocketOption(SocketOptionLevel.Socket, SocketOptionName.ReuseAddress, true);
             _httpTrackListener.Start();
 
             _hostUdpSender = new UdpClient();
@@ -240,6 +248,9 @@ public sealed class SyncSessionManager : IDisposable
             {
                 StartLiveSystemCaptureLocked();
             }
+
+            // Publish Host role only after TCP/HTTP sockets are bound and listening
+            _role = SyncRole.Host;
         }
 
         _radar.TriggerImmediateRefresh();
@@ -412,7 +423,7 @@ public sealed class SyncSessionManager : IDisposable
                     Type = "sync_pulse",
                     ServerTimeMs = targetServerMs
                 });
-                ScheduleLocalSyncBeep(targetServerMs, clockOffsetMs: 0, syncOffsetMs: 0);
+                ScheduleLocalSyncBeep(targetServerMs, clockOffsetMs: 0, syncOffsetMs: _settings.SyncOffsetMs);
             }
         }
         RaiseToast("info", "پالس همگام‌سازی ارسال شد", "در تمام دستگاه‌ها یک بوق کوتاه همزمان پخش می‌شود.");
@@ -428,6 +439,11 @@ public sealed class SyncSessionManager : IDisposable
         }
         else
         {
+            if (!string.Equals(peer.Role, "host", StringComparison.OrdinalIgnoreCase))
+            {
+                throw new InvalidOperationException(
+                    $"«{peer.Name}» هنوز حالت میزبانی را فعال نکرده است — ابتدا روی آن دستگاه میزبانی را شروع کنید.");
+            }
             await JoinTcpAsync(peer.Address, peer.TcpPort > 0 ? peer.TcpPort : SyncProtocol.ControlTcpPort).ConfigureAwait(false);
         }
     }
@@ -444,8 +460,51 @@ public sealed class SyncSessionManager : IDisposable
     {
         StopSession(silent: true);
 
-        var tcp = new TcpClient();
-        await tcp.ConnectAsync(ip, port).ConfigureAwait(false);
+        TcpClient? tcp = null;
+        for (int attempt = 1; attempt <= 3; attempt++)
+        {
+            var candidate = new TcpClient();
+            try
+            {
+                using var timeoutCts = new CancellationTokenSource(3500);
+                await candidate.ConnectAsync(ip, port, timeoutCts.Token).ConfigureAwait(false);
+                tcp = candidate;
+                break;
+            }
+            catch (SocketException ex) when (ex.SocketErrorCode == SocketError.ConnectionRefused)
+            {
+                candidate.Dispose();
+                if (attempt < 3)
+                {
+                    await Task.Delay(350).ConfigureAwait(false);
+                    continue;
+                }
+                throw new InvalidOperationException(
+                    $"اتصال به {ip}:{port} رد شد. مطمئن شوید روی دستگاه میزبان حالت میزبانی فعال است و فایروال ویندوز پورت {port} را نبسته باشد.",
+                    ex);
+            }
+            catch (OperationCanceledException ex)
+            {
+                candidate.Dispose();
+                if (attempt < 3)
+                {
+                    await Task.Delay(300).ConfigureAwait(false);
+                    continue;
+                }
+                throw new InvalidOperationException(
+                    $"پاسخی از {ip}:{port} دریافت نشد (Timeout). مطمئن شوید هر دو دستگاه به یک وای‌فای یا هات‌اسپات متصل هستند.",
+                    ex);
+            }
+            catch (SocketException ex)
+            {
+                candidate.Dispose();
+                throw new InvalidOperationException($"خطای شبکه هنگام اتصال به {ip}: {ex.Message}", ex);
+            }
+        }
+
+        if (tcp == null)
+            throw new InvalidOperationException($"امکان برقراری اتصال با {ip}:{port} وجود ندارد.");
+
         tcp.NoDelay = true;
 
         var udpRecv = new UdpClient(0);
@@ -457,6 +516,9 @@ public sealed class SyncSessionManager : IDisposable
 
         lock (_lock)
         {
+            _clockSyncTracker.Reset();
+            _guestLiveDelayLine.Clear();
+            _guestLiveDelayLine.DelayMs = Math.Max(0, _settings.SyncOffsetMs);
             _role = SyncRole.Guest;
             _sessionCts = new CancellationTokenSource();
             token = _sessionCts.Token;
@@ -507,6 +569,9 @@ public sealed class SyncSessionManager : IDisposable
 
         lock (_lock)
         {
+            _clockSyncTracker.Reset();
+            _guestLiveDelayLine.Clear();
+            _guestLiveDelayLine.DelayMs = Math.Max(0, _settings.SyncOffsetMs);
             _role = SyncRole.Guest;
             _sessionCts = new CancellationTokenSource();
             token = _sessionCts.Token;
@@ -537,11 +602,39 @@ public sealed class SyncSessionManager : IDisposable
 
     public void SetSyncOffsetMs(int offsetMs)
     {
-        int clamped = Math.Clamp(offsetMs, -250, 250);
+        int clamped = Math.Clamp(offsetMs, SyncProtocol.SyncOffsetMinMs, SyncProtocol.SyncOffsetMaxMs);
+        int nonNegDelay = Math.Max(0, clamped);
+        _hostLiveDelayLine.DelayMs = nonNegDelay;
+        _guestLiveDelayLine.DelayMs = nonNegDelay;
+
         lock (_lock)
         {
             _settings.SyncOffsetMs = clamped;
             _settingsService.ScheduleSave(_settings);
+
+            if (_role == SyncRole.Guest && _contentMode == SyncContentMode.LiveSystemAudio && clamped <= 0)
+            {
+                _guestLiveBuffer?.ClearBuffer();
+            }
+
+            if (_contentMode == SyncContentMode.Track && _isPlaying)
+            {
+                if (_role == SyncRole.Host && _hostTrackReader != null)
+                {
+                    long refPosMs = _anchorPositionMs + Math.Max(0, SyncProtocol.NowUnixMs() - _anchorServerTimeMs);
+                    long totalMs = Math.Max(0, (long)_hostTrackReader.TotalTime.TotalMilliseconds);
+                    long desiredMs = Math.Clamp(refPosMs - clamped, 0, totalMs);
+                    _hostTrackReader.CurrentTime = TimeSpan.FromMilliseconds(desiredMs);
+                }
+                else if (_role == SyncRole.Guest && _guestTrackReader != null)
+                {
+                    long nowServerMs = SyncProtocol.NowUnixMs() + _clockOffsetMs;
+                    long refPosMs = _anchorPositionMs + Math.Max(0, nowServerMs - _anchorServerTimeMs);
+                    long totalMs = Math.Max(0, (long)_guestTrackReader.TotalTime.TotalMilliseconds);
+                    long desiredMs = Math.Clamp(refPosMs - clamped, 0, totalMs);
+                    _guestTrackReader.CurrentTime = TimeSpan.FromMilliseconds(desiredMs);
+                }
+            }
         }
         SyncStateChanged?.Invoke(GetSnapshot());
     }
@@ -585,7 +678,9 @@ public sealed class SyncSessionManager : IDisposable
             _connectedHostTransport = null;
             _guestRttMs = 0;
             _clockOffsetMs = 0;
-            _lastSyncPingRtt = long.MaxValue;
+            _clockSyncTracker.Reset();
+            _hostLiveDelayLine.Clear();
+            _guestLiveDelayLine.Clear();
 
             try { _scheduledPlayCts?.Cancel(); } catch { }
             _scheduledPlayCts?.Dispose();
@@ -965,6 +1060,9 @@ public sealed class SyncSessionManager : IDisposable
 
             long ts = SyncProtocol.NowUnixMs();
             byte[] packet = SyncProtocol.PackLivePacket(++_liveSeq, ts, chunk);
+            byte[]? toSend = _hostLiveDelayLine.PushAndPop(packet);
+            if (toSend == null)
+                continue;
 
             foreach (var g in _guests.Values)
             {
@@ -972,7 +1070,7 @@ public sealed class SyncSessionManager : IDisposable
                 {
                     try
                     {
-                        _hostUdpSender.Send(packet, packet.Length, new IPEndPoint(g.RemoteIp, g.UdpPort));
+                        _hostUdpSender.Send(toSend, toSend.Length, new IPEndPoint(g.RemoteIp, g.UdpPort));
                     }
                     catch { }
                 }
@@ -1000,29 +1098,63 @@ public sealed class SyncSessionManager : IDisposable
         var cts = new CancellationTokenSource();
         _scheduledPlayCts = cts;
         string? trackPath = _hostTrackPath;
+        int syncOffset = _settings.SyncOffsetMs;
         if (string.IsNullOrEmpty(trackPath)) return;
 
         _ = Task.Run(async () =>
         {
-            long delay = targetServerMs - SyncProtocol.NowUnixMs();
-            if (delay > 5)
+            AudioFileReader? reader = null;
+            IWavePlayer? player = null;
+            try
             {
-                try { await Task.Delay((int)delay, cts.Token).ConfigureAwait(false); }
-                catch (OperationCanceledException) { return; }
+                long localTargetMs = targetServerMs + syncOffset;
+                reader = new AudioFileReader(trackPath);
+                long totalMs = Math.Max(0, (long)reader.TotalTime.TotalMilliseconds);
+                reader.CurrentTime = TimeSpan.FromMilliseconds(Math.Clamp(posMs, 0, totalMs));
+                player = CreateDefaultPlayer(reader);
+
+                long delay = localTargetMs - SyncProtocol.NowUnixMs();
+                if (delay > 5)
+                {
+                    try { await Task.Delay((int)delay, cts.Token).ConfigureAwait(false); }
+                    catch (OperationCanceledException)
+                    {
+                        player.Dispose();
+                        reader.Dispose();
+                        return;
+                    }
+                }
+                if (cts.Token.IsCancellationRequested)
+                {
+                    player.Dispose();
+                    reader.Dispose();
+                    return;
+                }
+
+                long lateMs = SyncProtocol.NowUnixMs() - localTargetMs;
+                if (lateMs > 8)
+                {
+                    reader.CurrentTime = TimeSpan.FromMilliseconds(Math.Clamp(posMs + lateMs, 0, totalMs));
+                }
+
+                lock (_lock)
+                {
+                    if (_role != SyncRole.Host || !_isPlaying || _hostTrackPath != trackPath || cts.Token.IsCancellationRequested)
+                    {
+                        player.Dispose();
+                        reader.Dispose();
+                        return;
+                    }
+                    StopHostTrackPlaybackOnly();
+                    _hostTrackReader = reader;
+                    _hostPlayer = player;
+                    player.Play();
+                }
             }
-            if (cts.Token.IsCancellationRequested) return;
-
-            lock (_lock)
+            catch
             {
-                if (_role != SyncRole.Host || !_isPlaying || _hostTrackPath != trackPath) return;
-                StopHostTrackPlaybackOnly();
-
-                var reader = new AudioFileReader(trackPath);
-                reader.CurrentTime = TimeSpan.FromMilliseconds(Math.Clamp(posMs, 0, Math.Max(0, (long)reader.TotalTime.TotalMilliseconds)));
-                var player = CreateDefaultPlayer(reader);
-                _hostTrackReader = reader;
-                _hostPlayer = player;
-                player.Play();
+                try { player?.Dispose(); } catch { }
+                try { reader?.Dispose(); } catch { }
             }
         }, cts.Token);
     }
@@ -1111,14 +1243,11 @@ public sealed class SyncSessionManager : IDisposable
                             long t4 = SyncProtocol.NowUnixMs();
                             _pendingPings.TryRemove(msg.Seq.Value, out _);
                             var (rtt, offset) = SyncProtocol.ComputeClockSync(msg.T1.Value, msg.T2.Value, msg.T3.Value, t4);
+                            long bestOffset = _clockSyncTracker.AddSample(rtt, offset);
                             lock (_lock)
                             {
                                 _guestRttMs = (int)rtt;
-                                if (rtt <= _lastSyncPingRtt + 6)
-                                {
-                                    _lastSyncPingRtt = rtt;
-                                    _clockOffsetMs = offset;
-                                }
+                                _clockOffsetMs = bestOffset;
                             }
                         }
                         break;
@@ -1236,6 +1365,13 @@ public sealed class SyncSessionManager : IDisposable
                 _guestDownloadedTrackPath = localPath;
             }
 
+            // Re-calibrate clock now that HTTP track download is complete
+            for (int i = 0; i < 3; i++)
+            {
+                SendGuestPing();
+                await Task.Delay(80).ConfigureAwait(false);
+            }
+
             if (currentState != null && currentState.IsPlaying)
             {
                 long elapsed = Math.Max(0, (SyncProtocol.NowUnixMs() + _clockOffsetMs) - currentState.ServerTimeMs);
@@ -1293,37 +1429,79 @@ public sealed class SyncSessionManager : IDisposable
 
         _ = Task.Run(async () =>
         {
-            long localTargetMs;
-            lock (_lock)
+            AudioFileReader? reader = null;
+            IWavePlayer? player = null;
+            try
             {
-                localTargetMs = targetServerMs - _clockOffsetMs + _settings.SyncOffsetMs;
-            }
+                long localTargetMs;
+                string? trackPath;
+                int volPercent;
+                bool muted;
+                lock (_lock)
+                {
+                    localTargetMs = targetServerMs - _clockOffsetMs + _settings.SyncOffsetMs;
+                    trackPath = _guestDownloadedTrackPath;
+                    volPercent = _guestVolumePercent;
+                    muted = _guestMuted;
+                }
 
-            long delay = localTargetMs - SyncProtocol.NowUnixMs();
-            if (delay > 5)
-            {
-                try { await Task.Delay((int)delay, cts.Token).ConfigureAwait(false); }
-                catch (OperationCanceledException) { return; }
-            }
-            if (cts.Token.IsCancellationRequested) return;
-
-            lock (_lock)
-            {
-                if (_role != SyncRole.Guest || string.IsNullOrEmpty(_guestDownloadedTrackPath) || !File.Exists(_guestDownloadedTrackPath))
+                if (string.IsNullOrEmpty(trackPath) || !File.Exists(trackPath))
                     return;
 
-                StopGuestPlaybackLocked();
-                var reader = new AudioFileReader(_guestDownloadedTrackPath);
-                reader.CurrentTime = TimeSpan.FromMilliseconds(Math.Clamp(posMs, 0, Math.Max(0, (long)reader.TotalTime.TotalMilliseconds)));
+                reader = new AudioFileReader(trackPath);
+                long totalMs = Math.Max(0, (long)reader.TotalTime.TotalMilliseconds);
+                reader.CurrentTime = TimeSpan.FromMilliseconds(Math.Clamp(posMs, 0, totalMs));
                 var vol = new VolumeSampleProviderWrapper(reader)
                 {
-                    Volume = _guestMuted ? 0f : _guestVolumePercent / 100f
+                    Volume = muted ? 0f : volPercent / 100f
                 };
-                var player = CreateDefaultPlayer(vol);
-                _guestTrackReader = reader;
-                _guestVolumeWrapper = vol;
-                _guestPlayer = player;
-                player.Play();
+                player = CreateDefaultPlayer(vol);
+
+                long delay = localTargetMs - SyncProtocol.NowUnixMs();
+                if (delay > 5)
+                {
+                    try { await Task.Delay((int)delay, cts.Token).ConfigureAwait(false); }
+                    catch (OperationCanceledException)
+                    {
+                        player.Dispose();
+                        reader.Dispose();
+                        return;
+                    }
+                }
+                if (cts.Token.IsCancellationRequested)
+                {
+                    player.Dispose();
+                    reader.Dispose();
+                    return;
+                }
+
+                long lateMs = SyncProtocol.NowUnixMs() - localTargetMs;
+                if (lateMs > 8)
+                {
+                    reader.CurrentTime = TimeSpan.FromMilliseconds(Math.Clamp(posMs + lateMs, 0, totalMs));
+                }
+
+                lock (_lock)
+                {
+                    if (_role != SyncRole.Guest || string.IsNullOrEmpty(_guestDownloadedTrackPath) || cts.Token.IsCancellationRequested)
+                    {
+                        player.Dispose();
+                        reader.Dispose();
+                        return;
+                    }
+
+                    StopGuestPlaybackLocked();
+                    vol.Volume = _guestMuted ? 0f : _guestVolumePercent / 100f;
+                    _guestTrackReader = reader;
+                    _guestVolumeWrapper = vol;
+                    _guestPlayer = player;
+                    player.Play();
+                }
+            }
+            catch
+            {
+                try { player?.Dispose(); } catch { }
+                try { reader?.Dispose(); } catch { }
             }
         }, cts.Token);
     }
@@ -1360,7 +1538,9 @@ public sealed class SyncSessionManager : IDisposable
                 var res = await udp.ReceiveAsync(token).ConfigureAwait(false);
                 if (SyncProtocol.TryUnpackLivePacket(res.Buffer, out _, out _, out _, out _, out byte[] pcm))
                 {
-                    _guestLiveBuffer?.AddSamples(pcm, 0, pcm.Length);
+                    byte[]? delayed = _guestLiveDelayLine.PushAndPop(pcm);
+                    if (delayed != null)
+                        _guestLiveBuffer?.AddSamples(delayed, 0, delayed.Length);
                 }
             }
             catch (OperationCanceledException) { break; }

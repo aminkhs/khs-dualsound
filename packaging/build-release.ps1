@@ -1,7 +1,7 @@
 $ErrorActionPreference = "Stop"
 
 $Root = Split-Path -Parent $PSScriptRoot
-$Version = "1.1.0"
+$Version = "1.1.1"
 
 Write-Host "==> Building KHS DualSound Frontend..." -ForegroundColor Cyan
 Push-Location (Join-Path $Root "frontend")
@@ -15,7 +15,7 @@ dotnet test KhsDualSound.sln -c Release
 if ($LASTEXITCODE -ne 0) { throw "Unit tests failed." }
 
 Write-Host "==> Publishing Self-Contained Windows x64 Portable Build..." -ForegroundColor Cyan
-$OutDir = Join-Path $Root "dist\KhsDualSound-Windows-Portable"
+$OutDir = Join-Path $Root "dist\KhsDualSound-Windows-Portable-v$Version"
 if (Test-Path $OutDir) { Remove-Item $OutDir -Recurse -Force }
 dotnet publish "src\KhsDualSound.App\KhsDualSound.App.csproj" `
     -c Release `

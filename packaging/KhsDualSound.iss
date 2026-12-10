@@ -1,6 +1,6 @@
 ; Inno Setup Script for KHS DualSound
 #define MyAppName "KHS DualSound"
-#define MyAppVersion "1.1.0"
+#define MyAppVersion "1.1.1"
 #define MyAppPublisher "KHS"
 #define MyAppExeName "KhsDualSound.exe"
 

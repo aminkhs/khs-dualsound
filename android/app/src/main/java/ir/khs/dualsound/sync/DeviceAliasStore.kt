@@ -45,10 +45,10 @@ class DeviceAliasStore(context: Context) {
         prefs.edit().putString("device_name", name.trim().take(36)).apply()
     }
 
-    fun getSyncOffsetMs(): Int = prefs.getInt("sync_offset_ms", 0).coerceIn(-250, 250)
+    fun getSyncOffsetMs(): Int = prefs.getInt("sync_offset_ms", 0).coerceIn(-1000, 1000)
 
     fun setSyncOffsetMs(offsetMs: Int) {
-        prefs.edit().putInt("sync_offset_ms", offsetMs.coerceIn(-250, 250)).apply()
+        prefs.edit().putInt("sync_offset_ms", offsetMs.coerceIn(-1000, 1000)).apply()
     }
 
     fun isDarkTheme(): Boolean = prefs.getBoolean("dark_theme", false)

@@ -375,6 +375,13 @@ fun MainScreen(
                                 }
                             }
 
+                            SyncDelaySection(
+                                offsetMs = state.syncOffsetMs,
+                                role = SyncRole.HOST,
+                                contentMode = state.contentMode,
+                                onSetOffsetMs = onSetOffsetMs
+                            )
+
                             Text(
                                 text = "دستگاه‌های متصل (${state.guests.size})",
                                 style = MaterialTheme.typography.labelLarge
@@ -480,28 +487,12 @@ fun MainScreen(
                                 )
                             )
 
-                            // Fine-tune Sync Offset (-250..+250ms)
-                            Text("ریزتنظیم همگام‌سازی: ${state.syncOffsetMs} ms", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-                            Slider(
-                                value = state.syncOffsetMs.toFloat(),
-                                onValueChange = { onSetOffsetMs((it / 5f).toInt() * 5) },
-                                valueRange = -250f..250f,
-                                colors = SliderDefaults.colors(
-                                    thumbColor = KhsColors.Ink,
-                                    activeTrackColor = KhsColors.Lime
-                                )
+                            SyncDelaySection(
+                                offsetMs = state.syncOffsetMs,
+                                role = SyncRole.GUEST,
+                                contentMode = state.contentMode,
+                                onSetOffsetMs = onSetOffsetMs
                             )
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                OutlinedButton(onClick = { onSetOffsetMs(state.syncOffsetMs - 10) }, modifier = Modifier.weight(1f)) {
-                                    Text("-10 ms")
-                                }
-                                OutlinedButton(onClick = { onSetOffsetMs(0) }, modifier = Modifier.weight(1f)) {
-                                    Text("صفر")
-                                }
-                                OutlinedButton(onClick = { onSetOffsetMs(state.syncOffsetMs + 10) }, modifier = Modifier.weight(1f)) {
-                                    Text("+10 ms")
-                                }
-                            }
                         }
                     }
                 }
@@ -562,6 +553,76 @@ fun MainScreen(
             dismissButton = {
                 TextButton(onClick = { showManualIpDialog = false }) { Text("انصراف") }
             }
+        )
+    }
+}
+
+@Composable
+private fun SyncDelaySection(
+    offsetMs: Int,
+    role: SyncRole,
+    contentMode: SyncContentMode,
+    onSetOffsetMs: (Int) -> Unit
+) {
+    val labelValue = if (offsetMs > 0) "+$offsetMs ms" else "$offsetMs ms"
+    val guideText = when {
+        contentMode == SyncContentMode.TRACK ->
+            "اگر صدای این دستگاه جلوتر است مقدار را مثبت (+) و اگر عقب‌تر است منفی (−) کنید (اعمال لحظه‌ای)."
+        role == SyncRole.HOST ->
+            "در صدای زنده، مقدار مثبت به ارسال استریم تأخیر اضافه می‌کند (برای کنترل مستقیم خروجی از حالت آهنگ استفاده کنید)."
+        else ->
+            "مقدار مثبت روی این دستگاه تأخیر ایجاد می‌کند؛ برای کمترین تأخیر روی ۰ بگذارید."
+    }
+
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = "تنظیم تأخیر همگام‌سازی (Delay)",
+                fontSize = 13.sp,
+                fontWeight = FontWeight.SemiBold
+            )
+            Text(
+                text = labelValue,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.primary
+            )
+        }
+        Slider(
+            value = offsetMs.toFloat(),
+            onValueChange = { onSetOffsetMs(((it / 5f).toInt() * 5).coerceIn(-1000, 1000)) },
+            valueRange = -1000f..1000f,
+            colors = SliderDefaults.colors(
+                thumbColor = KhsColors.Ink,
+                activeTrackColor = KhsColors.Lime
+            )
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            OutlinedButton(onClick = { onSetOffsetMs(offsetMs - 50) }, modifier = Modifier.weight(1f)) {
+                Text("-50", fontSize = 12.sp)
+            }
+            OutlinedButton(onClick = { onSetOffsetMs(offsetMs - 10) }, modifier = Modifier.weight(1f)) {
+                Text("-10", fontSize = 12.sp)
+            }
+            OutlinedButton(onClick = { onSetOffsetMs(0) }, modifier = Modifier.weight(1f)) {
+                Text("۰", fontSize = 12.sp)
+            }
+            OutlinedButton(onClick = { onSetOffsetMs(offsetMs + 10) }, modifier = Modifier.weight(1f)) {
+                Text("+10", fontSize = 12.sp)
+            }
+            OutlinedButton(onClick = { onSetOffsetMs(offsetMs + 50) }, modifier = Modifier.weight(1f)) {
+                Text("+50", fontSize = 12.sp)
+            }
+        }
+        Text(
+            text = guideText,
+            fontSize = 11.sp,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            lineHeight = 16.sp
         )
     }
 }

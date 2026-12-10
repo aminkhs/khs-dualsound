@@ -179,7 +179,7 @@ fun RadarCanvas(
                                 overflow = TextOverflow.Ellipsis
                             )
                             Text(
-                                text = (if (isHost) "میزبان" else "آماده") + " • " +
+                                text = (if (isHost) "میزبان • اتصال" else "آماده • میزبان نیست") + " • " +
                                     (if (peer.transport == "bluetooth") "BT" else "Wi-Fi"),
                                 color = KhsColors.MutedDark,
                                 fontSize = 9.sp

@@ -25,17 +25,17 @@ define('APP_SUBTITLE', 'پخش همزمان صدا روی دو خروجی و ه�
 define('GITHUB_REPO', 'aminkhs/khs-dualsound');
 define('GITHUB_URL', 'https://github.com/aminkhs/khs-dualsound');
 
-// Windows Release Metadata (matched to dist/khs-dualsound-windows-portable-v1.1.0.zip)
-define('WIN_VERSION', '1.1.0');
-define('WIN_FILENAME', 'khs-dualsound-windows-portable-v1.1.0.zip');
+// Windows Release Metadata (matched to dist/khs-dualsound-windows-portable-v1.1.1.zip)
+define('WIN_VERSION', '1.1.1');
+define('WIN_FILENAME', 'khs-dualsound-windows-portable-v1.1.1.zip');
 define('WIN_SIZE_MB', '68.4 MB');
-define('WIN_SHA256', '07b1161f01bfa9e0f8188d2d467551be522bbbd457f1f06ed66211db80f7eb72');
+define('WIN_SHA256', 'ed34a30402440ce149d456e5ef4aee20d6a2c3f047bd8138142d740b3f9cd0eb');
 
-// Android Release Metadata (matched to dist/khs-dualsound-android-v1.1.0.apk)
-define('APK_VERSION', '1.1.0');
-define('APK_FILENAME', 'khs-dualsound-android-v1.1.0.apk');
+// Android Release Metadata (matched to dist/khs-dualsound-android-v1.1.1.apk)
+define('APK_VERSION', '1.1.1');
+define('APK_FILENAME', 'khs-dualsound-android-v1.1.1.apk');
 define('APK_SIZE_MB', '1.45 MB');
-define('APK_SHA256', '23ce8ba9eccb8238d1df771517e32d3be2f6b021e55f5295f905365e55712efa');
+define('APK_SHA256', 'cc2f49c25a38e5babd5bad95e40241d967c4b47d628bf461bcbde11ed20c317f');
 
 // WordPress (aminkhs.com) Tracker Integration
 define('STATS_PUBLIC_SUMMARY', true);

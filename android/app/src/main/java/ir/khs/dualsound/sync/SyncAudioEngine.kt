@@ -32,6 +32,7 @@ class SyncAudioEngine(private val context: Context) {
     private var captureJob: Job? = null
     private var mediaProjection: MediaProjection? = null
     private var scheduledPlayJob: Job? = null
+    private val guestLiveDelayLine = PacketDelayLine()
 
     @Volatile
     private var volumeGain: Float = 1.0f
@@ -88,7 +89,27 @@ class SyncAudioEngine(private val context: Context) {
             val waitMs = localTargetUnixMs - System.currentTimeMillis()
             if (waitMs > 4) delay(waitMs)
             try {
-                mediaPlayer?.start()
+                val mp = mediaPlayer ?: return@launch
+                val lateMs = System.currentTimeMillis() - localTargetUnixMs
+                if (lateMs > 12) {
+                    val dur = mp.duration.toLong().coerceAtLeast(0L)
+                    val target = (positionMs + lateMs).coerceIn(0L, dur)
+                    mp.seekTo(target, MediaPlayer.SEEK_CLOSEST)
+                }
+                mp.start()
+            } catch (_: Throwable) {
+            }
+        }
+    }
+
+    fun realignTrackPosition(scope: CoroutineScope, targetPosMs: Long) {
+        scope.launch(Dispatchers.Main) {
+            try {
+                val mp = mediaPlayer ?: return@launch
+                if (!mp.isPlaying) return@launch
+                val dur = mp.duration.toLong().coerceAtLeast(0L)
+                val clamped = targetPosMs.coerceIn(0L, dur)
+                mp.seekTo(clamped, MediaPlayer.SEEK_CLOSEST)
             } catch (_: Throwable) {
             }
         }
@@ -125,7 +146,7 @@ class SyncAudioEngine(private val context: Context) {
                 setDataSource(context, uri)
                 prepare()
                 if (positionMs > 0) {
-                    seekTo(positionMs.toInt())
+                    seekTo(positionMs, MediaPlayer.SEEK_CLOSEST)
                 }
                 val hwVol = volumeGain.coerceIn(0f, 1f)
                 setVolume(hwVol, hwVol)
@@ -192,14 +213,33 @@ class SyncAudioEngine(private val context: Context) {
         liveTrack = track
     }
 
+    fun setGuestLiveDelayMs(ms: Int) {
+        val nonNeg = ms.coerceAtLeast(0)
+        guestLiveDelayLine.setDelayMs(nonNeg)
+        if (nonNeg == 0) {
+            try {
+                liveTrack?.let { tr ->
+                    if (tr.playState == AudioTrack.PLAYSTATE_PLAYING) {
+                        tr.pause()
+                        tr.flush()
+                        tr.play()
+                    }
+                }
+            } catch (_: Throwable) {
+            }
+        }
+    }
+
     fun writeLivePcm(pcm16Bytes: ByteArray) {
+        val delayed = guestLiveDelayLine.pushAndPop(pcm16Bytes) ?: return
         try {
-            liveTrack?.write(pcm16Bytes, 0, pcm16Bytes.size)
+            liveTrack?.write(delayed, 0, delayed.size)
         } catch (_: Throwable) {
         }
     }
 
     fun stopLiveReceiver() {
+        guestLiveDelayLine.clear()
         try {
             liveTrack?.stop()
         } catch (_: Throwable) {

@@ -24,6 +24,9 @@ public static class SyncProtocol
     public const int LivePayloadBytes = LiveFramesPerPacket * LiveChannels * 2; // 960 bytes
     public const int LivePacketBytes = LiveHeaderBytes + LivePayloadBytes;     // 980 bytes
 
+    public const int SyncOffsetMinMs = -1000;
+    public const int SyncOffsetMaxMs = 1000;
+
     public static readonly JsonSerializerOptions JsonOptions = new()
     {
         PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
@@ -161,4 +164,120 @@ public sealed class SyncStatePayload
     public bool IsPlaying { get; set; }
     public long PositionMs { get; set; }
     public long ServerTimeMs { get; set; }
+}
+
+/// <summary>
+/// Tracks clock offset using a rolling window of the most recent NTP ping samples
+/// and always selects the sample with the lowest round-trip time.
+/// </summary>
+public sealed class ClockSyncTracker
+{
+    private readonly object _lock = new();
+    private readonly Queue<(long RttMs, long ClockOffsetMs)> _window = new();
+    private readonly int _windowSize;
+
+    public ClockSyncTracker(int windowSize = 8)
+    {
+        _windowSize = Math.Max(1, windowSize);
+    }
+
+    public long AddSample(long rttMs, long clockOffsetMs)
+    {
+        lock (_lock)
+        {
+            _window.Enqueue((Math.Max(0, rttMs), clockOffsetMs));
+            while (_window.Count > _windowSize)
+                _window.Dequeue();
+
+            long bestRtt = long.MaxValue;
+            long bestOffset = clockOffsetMs;
+            foreach (var sample in _window)
+            {
+                if (sample.RttMs <= bestRtt)
+                {
+                    bestRtt = sample.RttMs;
+                    bestOffset = sample.ClockOffsetMs;
+                }
+            }
+            return bestOffset;
+        }
+    }
+
+    public void Reset()
+    {
+        lock (_lock)
+        {
+            _window.Clear();
+        }
+    }
+}
+
+/// <summary>
+/// FIFO packet delay line for live UDP audio packets (default 5ms per packet).
+/// Positive delay holds packets until the target queue depth is reached.
+/// </summary>
+public sealed class PacketDelayLine
+{
+    private readonly object _lock = new();
+    private readonly Queue<byte[]> _queue = new();
+    private readonly int _frameMs;
+    private readonly int _maxDelayMs;
+    private volatile int _delayMs;
+
+    public PacketDelayLine(int frameMs = SyncProtocol.LiveFrameMs, int maxDelayMs = SyncProtocol.SyncOffsetMaxMs)
+    {
+        _frameMs = Math.Max(1, frameMs);
+        _maxDelayMs = Math.Max(0, maxDelayMs);
+    }
+
+    public int DelayMs
+    {
+        get => _delayMs;
+        set
+        {
+            int clamped = Math.Clamp(value, 0, _maxDelayMs);
+            lock (_lock)
+            {
+                _delayMs = clamped;
+                int targetPackets = clamped / _frameMs;
+                if (targetPackets == 0)
+                {
+                    _queue.Clear();
+                }
+                else
+                {
+                    while (_queue.Count > targetPackets + 1)
+                        _queue.Dequeue();
+                }
+            }
+        }
+    }
+
+    public byte[]? PushAndPop(byte[] packet)
+    {
+        lock (_lock)
+        {
+            int targetPackets = _delayMs / _frameMs;
+            if (targetPackets <= 0)
+            {
+                if (_queue.Count > 0)
+                    _queue.Clear();
+                return packet;
+            }
+
+            _queue.Enqueue(packet);
+            while (_queue.Count > targetPackets + 1)
+                _queue.Dequeue();
+
+            return _queue.Count > targetPackets ? _queue.Dequeue() : null;
+        }
+    }
+
+    public void Clear()
+    {
+        lock (_lock)
+        {
+            _queue.Clear();
+        }
+    }
 }
