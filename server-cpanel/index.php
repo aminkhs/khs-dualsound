@@ -75,8 +75,6 @@ $githubUrl = htmlspecialchars(GITHUB_URL, ENT_QUOTES, 'UTF-8');
       <div class="nav-actions">
         <button type="button" id="theme-toggle" class="khs-btn khs-btn--icon" aria-label="تغییر تم روشن و تاریک" title="تغییر تم">◐</button>
         <a href="<?= $githubUrl ?>" target="_blank" rel="noopener noreferrer" class="khs-btn khs-btn--outline" data-khs-track="github_click" data-khs-label="header">گیت‌هاب</a>
-        <a href="<?= $apkUrl ?>" download class="khs-btn khs-btn--outline" data-khs-track="download_click" data-khs-label="header_android">دانلود اندروید</a>
-        <a href="<?= $winUrl ?>" download class="khs-btn khs-btn--primary" data-khs-track="download_click" data-khs-label="header_windows">دانلود ویندوز</a>
       </div>
     </div>
   </header>

@@ -143,6 +143,7 @@ body {
   display: inline-flex;
   align-items: center;
   gap: 12px;
+  min-width: 0;
   text-decoration: none;
   color: inherit;
 }
@@ -152,6 +153,7 @@ body {
   height: 44px;
   border-radius: 12px;
   display: block;
+  flex-shrink: 0;
 }
 
 .brand-name {
@@ -188,6 +190,11 @@ body {
   display: flex;
   align-items: center;
   gap: 10px;
+  flex-shrink: 0;
+}
+
+.nav-actions .khs-btn {
+  white-space: nowrap;
 }
 
 /* ── Buttons ─────────────────────────────────────────────────────────── */
@@ -684,6 +691,13 @@ body {
 
 @media (max-width: 600px) {
   .khs-container { width: calc(100% - 28px); }
+  .nav-row { gap: 10px; padding-block: 10px; }
+  .brand-lockup { gap: 8px; }
+  .app-icon-sm { width: 38px; height: 38px; }
+  .brand-name { font-size: 15px; }
+  .brand-sub { font-size: 11px; }
+  .nav-actions { gap: 8px; }
+  .nav-actions .khs-btn--outline { min-height: 44px; padding: 10px 14px; font-size: 14px; }
   .hero { border-radius: 28px; }
   .dark-feature-section { border-radius: 28px; }
   .mock-outputs { grid-template-columns: 1fr; }
